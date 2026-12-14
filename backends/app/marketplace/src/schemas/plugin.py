@@ -3,9 +3,37 @@ from __future__ import annotations
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .category import CategoryOut
+
+
+def _http_url_or_none(value: Optional[str]) -> Optional[str]:
+    """homepage/repository sont rendus en <a href> : seules les URL http(s)
+    sont acceptées (un `javascript:` permettait un XSS stocké)."""
+    from urllib.parse import urlsplit
+
+    if value is None or not value.strip():
+        return None
+    cleaned = value.strip()
+    try:
+        parts = urlsplit(cleaned)
+    except ValueError as exc:
+        raise ValueError("URL invalide") from exc
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        raise ValueError("Seules les URL http(s) sont acceptées")
+    return cleaned
+
+
+_GITHUB_SHORT_RE = __import__("re").compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def _repository_or_none(value: Optional[str]) -> Optional[str]:
+    """Comme _http_url_or_none, mais accepte aussi la forme courte
+    `owner/repo` que la route d'installation sait résoudre vers GitHub."""
+    if value is not None and _GITHUB_SHORT_RE.match(value.strip()):
+        return value.strip()
+    return _http_url_or_none(value)
 
 
 class PluginCreate(BaseModel):
@@ -15,6 +43,16 @@ class PluginCreate(BaseModel):
     repository: Optional[str] = None
     category_ids: List[str] = []
     visibility: str = "public"
+
+    @field_validator("homepage")
+    @classmethod
+    def _check_homepage(cls, value: Optional[str]) -> Optional[str]:
+        return _http_url_or_none(value)
+
+    @field_validator("repository")
+    @classmethod
+    def _check_repository(cls, value: Optional[str]) -> Optional[str]:
+        return _repository_or_none(value)
 
     @model_validator(mode="after")
     def validate_visibility(self) -> "PluginCreate":
@@ -48,6 +86,16 @@ class PluginUpdate(BaseModel):
     repository: Optional[str] = None
     visibility: Optional[str] = None
 
+    @field_validator("homepage")
+    @classmethod
+    def _check_homepage(cls, value: Optional[str]) -> Optional[str]:
+        return _http_url_or_none(value)
+
+    @field_validator("repository")
+    @classmethod
+    def _check_repository(cls, value: Optional[str]) -> Optional[str]:
+        return _repository_or_none(value)
+
 
 class PluginAdminUpdate(BaseModel):
     is_published: Optional[bool] = None
@@ -79,6 +127,12 @@ class PluginOut(BaseModel):
 
     @model_validator(mode="after")
     def compute_latest_version(self) -> "PluginOut":
-        if self.latest_version is None and self.versions:
-            self.latest_version = self.versions[0].version
+        # Dernière version INSTALLABLE (mêmes règles que la route install) :
+        # `xcli plugin update` installe ce numéro, il ne doit donc jamais
+        # désigner une version en revue, rejetée ou retirée.
+        if self.latest_version is None:
+            from ..services.versions import latest_installable
+
+            latest = latest_installable(self.versions)
+            self.latest_version = latest.version if latest is not None else None
         return self

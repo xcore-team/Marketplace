@@ -12,6 +12,50 @@ from xcore.sdk import task
 logger = logging.getLogger("hub.xservices.tasks")
 
 
+_GITHUB_REPO_RE = None
+
+
+def _github_repo_url(value) -> str | None:
+    """`https://github.com/owner/repo` normalisé, ou None si `value` n'est pas
+    un dépôt GitHub (URL github.com ou forme courte owner/repo). L'installation
+    télécharge le code depuis l'API GitHub : un autre hébergeur serait
+    ininstallable."""
+    import re
+
+    global _GITHUB_REPO_RE
+    if _GITHUB_REPO_RE is None:
+        _GITHUB_REPO_RE = re.compile(
+            r"(?:https?://(?:www\.)?github\.com/)?([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?",
+            re.IGNORECASE,
+        )
+    if not isinstance(value, str):
+        return None
+    m = _GITHUB_REPO_RE.fullmatch(value.strip())
+    if not m or m.group(1) in (".", "..") or m.group(2) in (".", ".."):
+        return None
+    return f"https://github.com/{m.group(1)}/{m.group(2)}"
+
+
+def _http_url(value, allow_github_short: bool = False) -> str | None:
+    """URL http(s) du manifeste, sinon None : ces champs finissent dans un
+    <a href> côté frontend (un `javascript:` y serait un XSS stocké).
+    allow_github_short accepte aussi `owner/repo` (résolu par l'installation)."""
+    import re
+    from urllib.parse import urlsplit
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    if allow_github_short and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", value.strip()):
+        return value.strip()
+    try:
+        parts = urlsplit(value.strip())
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        return None
+    return value.strip()
+
+
 def _extract_service_yaml_meta(zip_path: Path) -> dict:
     """Extrait name/description/entry_class/homepage/repository de service.yaml dans le ZIP."""
     import zipfile
@@ -38,8 +82,8 @@ def _extract_service_yaml_meta(zip_path: Path) -> dict:
             return {
                 "description": data.get("description") or None,
                 "entry_class": data.get("entry_class") or data.get("module") or None,
-                "homepage": data.get("homepage") or data.get("home_url") or None,
-                "repository": data.get("repository") or data.get("repo") or None,
+                "homepage": _http_url(data.get("homepage") or data.get("home_url")),
+                "repository": _http_url(data.get("repository") or data.get("repo"), allow_github_short=True),
             }
     except Exception as exc:
         logger.warning("[task] Impossible d'extraire service.yaml meta : %s", exc)
@@ -198,6 +242,30 @@ async def _run_pipeline(
             ownership_conflict = (
                 existing_svc is not None and existing_svc.developer_id != developer_id
             )
+            _meta: dict = {}
+            publishable = (
+                not ownership_conflict and result.status != SubmissionStatus.REJECTED
+            )
+            if publishable:
+                _meta = _extract_service_yaml_meta(zip_path)
+
+                # Fallback : si la source est github et que service.yaml n'a pas de
+                # repository, on utilise le repo GitHub de la soumission (même logique
+                # que app/marketplace/src/tasks.py pour les plugins).
+                if (
+                    sub.source in ("github", "ci")
+                    and sub.github_repo
+                    and not _meta.get("repository")
+                ):
+                    _meta["repository"] = f"https://github.com/{sub.github_repo}"
+                _meta["repository"] = _github_repo_url(_meta.get("repository"))
+            # Dépôt GitHub obligatoire : l'installation sur les VPS se fait
+            # depuis ce dépôt au tag de la version (les ZIP envoyés ne sont pas
+            # conservés) — sans dépôt, une version publiée serait ininstallable.
+            missing_repository = publishable and not (
+                _meta.get("repository")
+                or (existing_svc is not None and _github_repo_url(existing_svc.repository))
+            )
             if ownership_conflict:
                 sub.status = "rejected"
                 logger.warning(
@@ -205,20 +273,22 @@ async def _run_pipeline(
                     "développeur (submitted by=%s, owner=%s)",
                     service_name, slug, developer_id, existing_svc.developer_id,
                 )
+            elif missing_repository:
+                msg = (
+                    "Un dépôt GitHub est obligatoire pour publier : déclarez `repository` "
+                    "(https://github.com/owner/repo ou owner/repo) dans service.yaml, ou soumettez "
+                    "depuis GitHub. Les installations sont téléchargées depuis ce dépôt au tag "
+                    "de la version et vérifiées contre l'empreinte validée ici."
+                )
+                sub.status = "rejected"
+                result.status = SubmissionStatus.REJECTED
+                result.error = msg
+                result.recommendation = msg
+                sub.report_json = json.dumps(result.to_dict(), ensure_ascii=False)
+                logger.warning("[task] Soumission rejetée : pas de dépôt GitHub (%s)", submission_id)
             elif result.status != SubmissionStatus.REJECTED:
                 svc = existing_svc
 
-                _meta = _extract_service_yaml_meta(zip_path)
-
-                # Fallback : si la source est github et que service.yaml n'a pas de
-                # repository, on utilise le repo GitHub de la soumission (même logique
-                # que app/marketplace/src/tasks.py pour les plugins).
-                if (
-                    sub.source == "github"
-                    and sub.github_repo
-                    and not _meta.get("repository")
-                ):
-                    _meta["repository"] = f"https://github.com/{sub.github_repo}"
 
                 if svc is None:
                     svc = await svc_service.create(
@@ -258,7 +328,7 @@ async def _run_pipeline(
                 # Docs (README / integration / contributor) : récupérées en direct depuis
                 # le repo GitHub au tag publié — uniquement pour les soumissions "github"
                 # (un ZIP brut soumis sans repo lié n'a pas de doc).
-                if sub.source == "github" and sub.github_repo and sub.github_branch:
+                if sub.source in ("github", "ci") and sub.github_repo and sub.github_branch:
                     try:
                         from app.marketplace.src.services.github import GitHubService as _GHService
                         from .services.doc_extractor import ServiceDocExtractorService
@@ -307,6 +377,8 @@ async def _run_pipeline(
                         "submission_id": submission_id,
                     },
                 )
+            # Aucune relance n'est programmée : le ZIP ne resservira pas.
+            zip_path.unlink(missing_ok=True)
             raise
 
     try:

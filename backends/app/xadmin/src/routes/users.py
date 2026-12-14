@@ -84,7 +84,7 @@ def users_router(db: Any) -> APIRouter:
     @router.get("/{user_id}", response_model=UserAdminOut)
     async def get_user(
         user_id: str,
-        current_user: AuthPayload = Depends(require_permission("user:read")),
+        current_user: AuthPayload = Depends(require_permission("admin:*")),
     ) -> Any:
         async with db.session() as session:
             row = await session.execute(
@@ -125,7 +125,7 @@ def users_router(db: Any) -> APIRouter:
     @router.get("/{user_id}/github", response_model=UserGitHubOut)
     async def get_user_github(
         user_id: str,
-        current_user: AuthPayload = Depends(require_permission("user:read")),
+        current_user: AuthPayload = Depends(require_permission("admin:*")),
     ) -> Any:
         async with db.session() as session:
             row = await session.execute(
@@ -155,6 +155,15 @@ def users_router(db: Any) -> APIRouter:
             await session.execute(
                 sql_text("UPDATE xauth_users SET is_active = :val WHERE id = :uid"),
                 {"val": False, "uid": user_id},
+            )
+            # Comme le ban du plugin auth : révoquer les sessions pour que les
+            # refresh tokens existants ne servent plus.
+            await session.execute(
+                sql_text(
+                    "UPDATE xauth_sessions SET is_revoked = :rev "
+                    "WHERE user_id = :uid AND is_revoked = :not_rev"
+                ),
+                {"rev": True, "not_rev": False, "uid": user_id},
             )
             await session.commit()
 

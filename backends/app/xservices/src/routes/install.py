@@ -23,6 +23,17 @@ from ..services.service import ServiceService
 
 logger = logging.getLogger("hub.xservices.install")
 
+
+# Règles de version partagées avec le marketplace (une seule définition de
+# « installable » et de « dernière version » — voir ce module).
+from app.marketplace.src.services.versions import (  # noqa: E402
+    ServiceUpdateCheckRequest,
+    find_version,
+    is_installable as _is_installable,
+    latest_installable,
+    update_info,
+)
+
 _INSTALL_TMP = Path(tempfile.gettempdir()) / "xcore_service_install"
 _INSTALL_TMP.mkdir(exist_ok=True)
 
@@ -48,31 +59,57 @@ async def _resolve_api_key_for_service(raw_key: str, slug: str, ctx: Any) -> str
     (kind, slug) ; sans cette vérification, n'importe quelle clé valide
     pouvait installer n'importe quel service public, pas seulement celui
     pour lequel elle a été émise."""
+    response = await _authenticate_key(raw_key, ctx)
+    error = _key_scope_error(response, slug)
+    if error is not None:
+        raise HTTPException(status_code=403, detail=error)
+    return response["user_id"]
+
+
+async def _authenticate_key(raw_key: str, ctx: Any) -> dict:
+    """Réponse de xdevkeys pour une clé valide, sinon 401."""
     response = await ctx("xdevkeys", "devkeys.authenticate", {"raw_key": raw_key})
     if response.get("status") != "ok":
         raise HTTPException(status_code=401, detail="Clé API invalide ou révoquée")
-    # Clé "personnelle" (obtenue via xcli login / device-flow, voir
-    # app/xdevkeys/src/routes/device.py) — pas de projet, valide pour
-    # N'IMPORTE QUELLE extension publique. Le contrôle de visibilité privé
-    # plus bas dans install_service reste appliqué normalement : il ne
-    # dépend que de user_id, pas de ce rattachement projet.
+    return response
+
+
+def _key_scope_error(response: dict, slug: str) -> str | None:
+    """None si la clé authentifiée peut agir sur cette extension, sinon la raison.
+
+    Clé "personnelle" (xcli login / device-flow) : valide pour n'importe
+    quelle extension ; la visibilité privée reste contrôlée par _can_access."""
     if response.get("is_personal"):
-        return response["user_id"]
+        return None
     if response.get("project_id") is None:
-        raise HTTPException(
-            status_code=403,
-            detail="Cette clé n'est rattachée à aucun projet de déploiement. "
+        return (
+            "Cette clé n'est rattachée à aucun projet de déploiement. "
             "Créez un projet (POST /xdevkeys/projects, kind='service') et une "
-            "clé pour ce projet avant d'installer une extension.",
+            "clé pour ce projet avant d'installer une extension."
         )
     if response.get("project_kind") != "service" or response.get("project_slug") != slug:
-        raise HTTPException(
-            status_code=403,
-            detail=f"Cette clé est rattachée au projet "
-            f"'{response.get('project_kind')}/{response.get('project_slug')}', pas 'service/{slug}'.",
+        return (
+            f"Cette clé est rattachée au projet "
+            f"'{response.get('project_kind')}/{response.get('project_slug')}', pas 'service/{slug}'."
         )
-    return response["user_id"]
+    return None
 
+
+async def _can_access(svc, user_id: str, ctx: Any) -> bool:
+    """Extension publiée, et si elle est privée : propriétaire ou membre de
+    l'équipe propriétaire (IPC xauth.tenant_access)."""
+    if svc is None or not svc.is_published:
+        return False
+    if svc.visibility != "private" or user_id == svc.developer_id:
+        return True
+    if not svc.tenant_id:
+        return False
+    access = await ctx(
+        "auth",
+        "xauth.tenant_access",
+        {"user_id": user_id, "tenant_id": svc.tenant_id, "permissions": []},
+    )
+    return access.get("status") == "ok" and bool(access.get("has_access", False))
 
 def _decrypt_secret(ciphertext_hex: str, master_key: bytes, user_id: str) -> str:
     """Déchiffre un signing secret stocké par xdevkeys (XOR+PBKDF2)."""
@@ -133,8 +170,24 @@ async def _download_zip(repo_owner: str, repo_name: str, ref: str, github_token:
     return resp.content
 
 
+async def _verified_merkle(zip_data: bytes, expected: str | None, label: str) -> str:
+    """Refuse de servir un code différent de celui validé par le pipeline."""
+    from starlette.concurrency import run_in_threadpool
+
+    from sandbox.integrity import IntegrityError, check_merkle_root
+
+    try:
+        return await run_in_threadpool(check_merkle_root, zip_data, expected)
+    except IntegrityError as exc:
+        logger.error("[install] %s refusé — vérification d'intégrité : %s", label, exc)
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
 def _sign_zip(data: bytes, secret: str) -> str:
     return hmac.new(secret.encode(), data, hashlib.sha256).hexdigest()
+
+
+_INSTALL_PREFIX = "/app/xservices/services"
 
 
 def service_install_router(db: Any, master_key: bytes, ctx: Any) -> APIRouter:
@@ -154,40 +207,25 @@ def service_install_router(db: Any, master_key: bytes, ctx: Any) -> APIRouter:
           - X-Signature : hmac_sha256:<hex>
           - X-Service   : nom@version
           - X-Repo      : owner/repo@ref
+          - X-Merkle-Root : empreinte vérifiée du code (identique à la validation)
         """
         user_id = await _resolve_api_key_for_service(x_api_key, slug, ctx)
 
         async with db.session() as session:
             svc = await ServiceService(session).get_by_slug(slug)
-        if svc is None or not svc.is_published:
+        if not await _can_access(svc, user_id, ctx):
             raise HTTPException(status_code=404, detail=f"Extension '{slug}' introuvable ou non publiée")
 
-        if svc.visibility == "private":
-            allowed = user_id == svc.developer_id
-            if not allowed and svc.tenant_id:
-                access = await ctx(
-                    "auth",
-                    "xauth.tenant_access",
-                    {"user_id": user_id, "tenant_id": svc.tenant_id, "permissions": []},
-                )
-                allowed = access.get("status") == "ok" and access.get("has_access", False)
-            if not allowed:
-                raise HTTPException(status_code=404, detail=f"Extension '{slug}' introuvable ou non publiée")
-
-        target_version: str | None = None
+        # Même règle que latest_version (fiche extension) et /updates.
         if version == "latest":
-            stable = [v for v in svc.versions if v.is_stable and not v.is_yanked]
-            if stable:
-                target_version = stable[0].version
-            elif svc.versions:
-                target_version = svc.versions[0].version
-            else:
+            target_obj = latest_installable(svc.versions)
+            if target_obj is None:
                 raise HTTPException(status_code=404, detail="Aucune version disponible")
         else:
-            match = [v for v in svc.versions if v.version == version and not v.is_yanked]
-            if not match:
+            target_obj = find_version(svc.versions, version)
+            if target_obj is None or not _is_installable(target_obj):
                 raise HTTPException(status_code=404, detail=f"Version '{version}' introuvable ou retirée")
-            target_version = version
+        target_version = target_obj.version
 
         if not svc.repository:
             raise HTTPException(status_code=400, detail="Cette extension n'a pas de repo GitHub configuré")
@@ -204,7 +242,7 @@ def service_install_router(db: Any, master_key: bytes, ctx: Any) -> APIRouter:
                 .where(
                     ServiceSubmission.service_name == svc.name,
                     ServiceSubmission.service_version == target_version,
-                    ServiceSubmission.source == "github",
+                    ServiceSubmission.source.in_(("github", "ci")),  # CI recompute = même flux GitHub
                     ServiceSubmission.github_branch.isnot(None),
                 )
                 .order_by(ServiceSubmission.created_at.desc())
@@ -232,6 +270,13 @@ def service_install_router(db: Any, master_key: bytes, ctx: Any) -> APIRouter:
         logger.info("[install] %s@%s ← %s/%s@%s", slug, target_version, repo_owner, repo_name, ref)
         zip_data = await _download_zip(repo_owner, repo_name, ref, github_token)
 
+        # 8bis. Le code servi doit être exactement celui validé par le pipeline
+        # (merkle root de la gate 7) : un tag déplacé/réécrit après validation
+        # est refusé au lieu d'être déployé sur les VPS.
+        merkle_root = await _verified_merkle(
+            zip_data, target_obj.merkle_root, f"{slug}@{target_version}"
+        )
+
         secret = await _get_signing_secret(user_id, db, master_key)
         signature = _sign_zip(zip_data, secret)
 
@@ -256,8 +301,62 @@ def service_install_router(db: Any, master_key: bytes, ctx: Any) -> APIRouter:
                 "X-Signature": f"hmac_sha256:{signature}",
                 "X-Service": f"{svc.name}@{target_version}",
                 "X-Repo": f"{repo_owner}/{repo_name}@{ref}",
+                "X-Merkle-Root": merkle_root,
                 "Content-Disposition": f'attachment; filename="{slug}-{target_version}.zip"',
             },
         )
+
+    @router.get("/{slug}/updates")
+    async def check_service_update(
+        slug: str,
+        current: str | None = Query(None, max_length=64, description="Version installée sur le VPS"),
+        x_api_key: str = Header(..., alias="X-API-Key", description="Clé API xcore (xdk_...)"),
+    ) -> dict:
+        """Endpoint agent/CLI — y a-t-il une mise à jour pour cette extension ?
+
+        Miroir de GET /plugins/{slug}/updates : mêmes clés, même visibilité
+        que /install, même définition de « dernière version », aucun
+        compteur incrémenté. Le téléchargement passe toujours par /install.
+        """
+        user_id = await _resolve_api_key_for_service(x_api_key, slug, ctx)
+        async with db.session() as session:
+            svc = await ServiceService(session).get_by_slug(slug)
+            if not await _can_access(svc, user_id, ctx):
+                raise HTTPException(status_code=404, detail=f"Extension '{slug}' introuvable ou non publiée")
+            return update_info(svc, current, _INSTALL_PREFIX)
+
+    @router.post("/updates")
+    async def check_service_updates(
+        body: ServiceUpdateCheckRequest,
+        x_api_key: str = Header(..., alias="X-API-Key", description="Clé API xcore (xdk_...)"),
+    ) -> dict:
+        """Vérification groupée pour toutes les extensions d'un VPS.
+
+        Corps : {"services": [{"slug": "...", "version": "1.2.0"}, ...]}
+        (100 au plus). Une entrée inaccessible porte `error` ("forbidden" ou
+        "not_found", une extension privée n'est pas révélée) sans faire
+        échouer l'appel.
+        """
+        response = await _authenticate_key(x_api_key, ctx)
+        user_id = response["user_id"]
+        results: list[dict] = []
+        async with db.session() as session:
+            service_svc = ServiceService(session)
+            for item in body.services:
+                scope_error = _key_scope_error(response, item.slug)
+                if scope_error is not None:
+                    results.append({"slug": item.slug, "current": item.version,
+                                    "error": "forbidden", "detail": scope_error})
+                    continue
+                svc = await service_svc.get_by_slug(item.slug)
+                if not await _can_access(svc, user_id, ctx):
+                    results.append({"slug": item.slug, "current": item.version,
+                                    "error": "not_found"})
+                    continue
+                results.append(update_info(svc, item.version, _INSTALL_PREFIX))
+        return {
+            "services": results,
+            "updates_available": sum(1 for r in results if r.get("update_available")),
+        }
 
     return router
