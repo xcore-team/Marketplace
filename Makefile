@@ -43,7 +43,7 @@ dev: ## Lance backend + client + admin (Ctrl+C arrête tout)
 	@echo "==> Client   → http://localhost:5173  (log: $(CLIENT_LOG))"
 	@echo "==> Admin    → http://localhost:3001  (log: $(ADMIN_LOG))"
 	@echo "==> Ctrl+C pour tout arrêter"
-	@(cd $(BACKEND_DIR) && exec uv run main.py) > $(BACKEND_LOG) 2>&1 & BPID=$$!; \
+	@(cd $(BACKEND_DIR) && exec uv run uvicorn main:app --host 0.0.0.0 --port 8000) > $(BACKEND_LOG) 2>&1 & BPID=$$!; \
 	(cd $(CLIENT_DIR)  && exec npm run dev) > $(CLIENT_LOG)  2>&1 & CPID=$$!; \
 	(cd $(ADMIN_DIR)   && exec npm run dev) > $(ADMIN_LOG)   2>&1 & APID=$$!; \
 	kill_tree() { local p=$$1; pkill -TERM -P $$p 2>/dev/null; kill $$p 2>/dev/null; }; \

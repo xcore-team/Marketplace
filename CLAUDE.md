@@ -14,7 +14,7 @@ uv sync
 pip install -e .   # required for Celery workers to find app packages
 
 # Start the API server (dev mode)
-uv run main.py     # FastAPI on http://localhost:8000
+uv run uvicorn main:app --host 0.0.0.0 --port 8000   # FastAPI sur http://localhost:8000
 
 # Start the Celery worker (separate terminal)
 celery -A app.marketplace.src.tasks worker -loglevel=info -Q submissions,default -c 4

@@ -21,9 +21,28 @@ dependencies = [
     "supabase>=2.0.0",
     "python-jose>=3.5.0",
     "cryptography>=50.0.0",
-    "xcorecli>=1.1.1",
-    "xcdk>=0.1.0",
-    "xcoreruntime>=2.5.1",
+    # redis n'est plus tiré en transitif par xcoreruntime>=2.6 — requis par
+    # le cache xcore (services.cache.backend: redis) et les imports directs
+    # de app/* (redis.asyncio, redis.exceptions).
+    "redis[asyncio]>=5.0.0",
+    # Tirés en transitif par xcoreruntime<2.6, déclarés explicitement depuis
+    # la 2.11 : aiosqlite = driver DB dev (sqlite+aiosqlite), email-validator
+    # = requis par pydantic EmailStr dans app/auth.
+    "aiosqlite>=0.20.0",
+    "email-validator>=2.0.0",
+    # Form data FastAPI (uploads marketplace) — droppé du transitif xcore
+    # à partir de xcoreruntime 2.6.
+    "python-multipart>=0.0.9",
+    "xcorecli>=2.3.0",
+    "xcdk>=0.2.0",
+    "xcoreruntime>=2.11.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.24.0",
+    "httpx>=0.27.0",
 ]
 
 [tool.setuptools.packages.find]
