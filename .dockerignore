@@ -26,6 +26,9 @@
 **/.env.*.local
 !**/.env.template
 backends/conf/.env
+# Clés JWT : montées au runtime (volume), jamais packagées dans l'image
+**/*.pem
+**/*.key
 backends/db.sqlite3
 **/*.db
 **/*.sqlite3

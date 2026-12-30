@@ -1,0 +1,35 @@
+# ── Surcouche VPS : derrière le Traefik déjà en place (Dokploy) ─────────────
+#
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.vps.yml up -d --build
+#
+# Aucun port n'est publié : 80/443 appartiennent à Traefik, qui joint les
+# conteneurs par leur alias xcm-* sur dokploy-network.
+#
+# Pas de labels Traefik ici, volontairement : ce Traefik tourne avec
+# swarmMode: true et ignore les labels des conteneurs Compose. Les routes
+# sont dans docker/traefik/xcore-marketplace.yml, à copier dans
+# /etc/dokploy/traefik/dynamic/ (rechargé à chaud, sans redémarrage).
+
+services:
+  api:
+    ports: !reset []
+    networks:
+      edge:
+        aliases: [xcm-api]
+
+  client:
+    ports: !reset []
+    networks:
+      edge:
+        aliases: [xcm-client]
+
+  admin:
+    ports: !reset []
+    networks:
+      edge:
+        aliases: [xcm-admin]
+
+networks:
+  edge:
+    external: true
+    name: dokploy-network
