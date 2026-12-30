@@ -109,7 +109,7 @@ Custom middleware lives in `middleware/` and is registered in `integration.yaml`
 - **Cache**: Redis (TTL 300s, max 10K entries)
 - **Real-time**: SSE (xpulse), WebSocket (xwebsocket), Redis pub/sub
 - **Frontend**: React 18, TypeScript 5.5, Vite 5.4, Zustand, React Query, React Router
-- **Package manager**: `uv` (Python), `npm`/`pnpm` (frontend in `frontend/`)
+- **Package manager**: `uv` (Python), `npm`/`pnpm` — frontends in `frontend/admin/` (Next.js) and `frontend/client/` (React/Vite)
 - **Security scanning**: semgrep, detect-secrets, pip-audit, OpenSSF scoring
 - **Observability**: File logging (`log/app.log`), Prometheus metrics, OpenTelemetry (configured but tracing disabled)
 

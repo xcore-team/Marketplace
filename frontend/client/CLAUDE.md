@@ -18,7 +18,7 @@ npm run preview   # preview a production build
 
 There is no lint or test setup in this repo (no ESLint/Prettier config, no test runner configured).
 
-`npm run build` outputs to `../static/dist` (see `vite.config.ts`), i.e. **outside this repo**, into a sibling `static` directory — not to a local `dist/`. Keep this in mind when validating a build or wiring up deploy tooling.
+`npm run build` outputs to `../../static/dist` (see `vite.config.ts`), i.e. the repo-root `static/` directory — not to a local `dist/`. Keep this in mind when validating a build or wiring up deploy tooling. This app lives in `frontend/client/`; the admin dashboard is a separate Next.js app in `frontend/admin/`.
 
 TypeScript uses project references (`tsconfig.json` → `tsconfig.app.json` for `src`, `tsconfig.node.json` for `vite.config.ts`); run `tsc -b` (as `npm run build` does) rather than a plain `tsc` to get correct project-wide checking.
 

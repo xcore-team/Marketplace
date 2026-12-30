@@ -220,10 +220,9 @@ node_modules
 # code/config à committer.
 backends/data/storage/
 
-# ── Admin dashboard Next.js (racine du repo) ──────────────────
-/.next/
-/out/
-/build
+# ── Admin dashboard Next.js (frontend/admin) ─────────────────
+.next/
+out/
 next-env.d.ts
 *.tsbuildinfo
 .env*.local

@@ -5,7 +5,7 @@
 
   # XCore Market — Admin Dashboard
 
-  <p>Interface d'administration complète pour le marketplace de plugins XCore — dashboard admin (Next.js, racine du repo) + app utilisateur (React/Vite, <code>frontend/</code>) + backend FastAPI (<code>backends/</code>).</p>
+  <p>Marketplace de plugins XCore — admin dashboard (Next.js, <code>frontend/admin/</code>) + app utilisateur (React/Vite, <code>frontend/client/</code>) + backend FastAPI (<code>backends/</code>).</p>
 
   ![Phase](https://img.shields.io/badge/Phase%201-Admin%20Opérationnel-00C896?style=flat-square&labelColor=0d0d0d)
   ![Stack](https://img.shields.io/badge/Next.js-14%20App%20Router-black?style=flat-square&logo=nextdotjs)
@@ -85,8 +85,8 @@ src/
 
 | Dossier | Rôle |
 | --- | --- |
-| `/` (src/, package.json) | **Admin dashboard** — Next.js 14 App Router + Tailwind (ce README) |
-| `frontend/` | **App utilisateur** — React 18 + Vite + Zustand + React Query |
+| `frontend/admin/` | **Admin dashboard** — Next.js 14 App Router + Tailwind (ce README) |
+| `frontend/client/` | **App utilisateur** — React 18 + Vite + Zustand + React Query |
 | `backends/` | **API** — FastAPI via xcore, pipeline de sécurité 11 gates, Celery |
 | `docs/` | Documentation backend/frontend |
 
@@ -95,12 +95,11 @@ src/
 ## Lancer le projet
 
 ```bash
-# Admin dashboard (Next.js) — depuis la racine
-npm install
-npm run dev     # → http://localhost:3001
+# Admin dashboard (Next.js)
+cd frontend/admin && npm install && npm run dev   # → http://localhost:3001
 
-# App utilisateur (React/Vite) — depuis frontend/
-cd frontend && npm install && npm run dev   # → http://localhost:5173
+# App utilisateur (React/Vite)
+cd frontend/client && npm install && npm run dev  # → http://localhost:5173
 
 # Backend — depuis backends/
 cd backends && uv sync && uv run main.py    # → http://localhost:8000
