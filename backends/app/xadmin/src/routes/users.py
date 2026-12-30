@@ -7,6 +7,8 @@ from sqlalchemy import text as sql_text
 from xcore.kernel.api import AuthPayload
 from xcore.sdk import require_permission
 
+from app.auth.src.user_deletion import delete_user_account
+
 from ..schemas.admin import PageOut, UserAdminOut, UserBanRequest, UserGitHubOut, UserRoleAssign
 
 
@@ -187,12 +189,13 @@ def users_router(db: Any) -> APIRouter:
         if user_id == current_user["sub"]:
             raise HTTPException(status_code=400, detail="Impossible de supprimer son propre compte")
         async with db.session() as session:
-            result = await session.execute(
-                sql_text("DELETE FROM xauth_users WHERE id = :uid"),
+            if not await delete_user_account(session, user_id):
+                raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+            # Ne pas garder l'accès GitHub d'une personne qui n'a plus de compte.
+            await session.execute(
+                sql_text("DELETE FROM market_github_tokens WHERE user_id = :uid"),
                 {"uid": user_id},
             )
-            if result.rowcount == 0:
-                raise HTTPException(status_code=404, detail="Utilisateur introuvable")
             await session.commit()
 
     @router.post("/{user_id}/roles", status_code=status.HTTP_204_NO_CONTENT)
