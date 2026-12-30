@@ -15,8 +15,9 @@ ADMIN_DIR   := frontend/admin
 BACKEND_LOG := $(RUN_DIR)/backend.log
 CLIENT_LOG  := $(RUN_DIR)/client.log
 ADMIN_LOG   := $(RUN_DIR)/admin.log
+WORKER_LOG  := $(RUN_DIR)/worker.log
 
-.PHONY: help install dev build test logs clean
+.PHONY: help install dev build test logs clean worker
 
 help: ## Afficher les commandes disponibles
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -32,7 +33,7 @@ install: ## Installe les dépendances des 3 services
 
 # ── Développement ────────────────────────────────────────────
 
-dev: ## Lance backend + client + admin (Ctrl+C arrête tout)
+dev: ## Lance backend + worker + client + admin (Ctrl+C arrête tout)
 	@mkdir -p $(RUN_DIR)
 	@test -f $(BACKEND_DIR)/conf/.env || { \
 		echo "[!] $(BACKEND_DIR)/conf/.env absent — copiez conf/.env.template et remplissez les secrets"; \
@@ -42,16 +43,22 @@ dev: ## Lance backend + client + admin (Ctrl+C arrête tout)
 	@echo "==> Backend  → http://localhost:8000  (log: $(BACKEND_LOG))"
 	@echo "==> Client   → http://localhost:5173  (log: $(CLIENT_LOG))"
 	@echo "==> Admin    → http://localhost:3001  (log: $(ADMIN_LOG))"
+	@echo "==> Worker   → celery (log: $(WORKER_LOG))"
 	@echo "==> Ctrl+C pour tout arrêter"
 	@(cd $(BACKEND_DIR) && exec uv run uvicorn main:app --host 0.0.0.0 --port 8000) > $(BACKEND_LOG) 2>&1 & BPID=$$!; \
 	(cd $(CLIENT_DIR)  && exec npm run dev) > $(CLIENT_LOG)  2>&1 & CPID=$$!; \
 	(cd $(ADMIN_DIR)   && exec npm run dev) > $(ADMIN_LOG)   2>&1 & APID=$$!; \
+	(cd $(BACKEND_DIR) && exec uv run xcore-cli worker start celery -Q default,result,submissions -c 4) > $(WORKER_LOG) 2>&1 & WPID=$$!; \
 	kill_tree() { local p=$$1; pkill -TERM -P $$p 2>/dev/null; kill $$p 2>/dev/null; }; \
-	trap 'kill_tree $$BPID; kill_tree $$CPID; kill_tree $$APID' INT TERM EXIT; \
+	trap 'kill_tree $$BPID; kill_tree $$CPID; kill_tree $$APID; kill_tree $$WPID' INT TERM EXIT; \
 	wait
 
-logs: ## Suit les logs des 3 services
-	@tail -f $(BACKEND_LOG) $(CLIENT_LOG) $(ADMIN_LOG)
+worker: ## Lance uniquement le worker Celery (si backend déjà up)
+	@mkdir -p $(RUN_DIR)
+	@(cd $(BACKEND_DIR) && exec uv run xcore-cli worker start celery -Q default,result,submissions -c 4) > $(WORKER_LOG) 2>&1
+
+logs: ## Suit les logs des 4 services
+	@tail -f $(BACKEND_LOG) $(CLIENT_LOG) $(ADMIN_LOG) $(WORKER_LOG)
 
 # ── Build ────────────────────────────────────────────────────
 
