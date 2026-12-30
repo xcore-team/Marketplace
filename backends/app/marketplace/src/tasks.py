@@ -12,6 +12,32 @@ from xcore.sdk import task
 logger = logging.getLogger("hub.marketplace.tasks")
 
 
+
+
+from app.marketplace.src.services.repository import github_repo_url as _github_repo_url  # noqa: E402
+from app.marketplace.src.services.versions import is_stable_number  # noqa: E402
+
+
+def _http_url(value, allow_github_short: bool = False) -> str | None:
+    """URL http(s) du manifeste, sinon None : ces champs finissent dans un
+    <a href> côté frontend (un `javascript:` y serait un XSS stocké).
+    allow_github_short accepte aussi `owner/repo` (résolu par l'installation)."""
+    import re
+    from urllib.parse import urlsplit
+
+    if not isinstance(value, str) or not value.strip():
+        return None
+    if allow_github_short and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", value.strip()):
+        return value.strip()
+    try:
+        parts = urlsplit(value.strip())
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        return None
+    return value.strip()
+
+
 def _extract_plugin_yaml_meta(zip_path: Path) -> dict:
     """Extrait name/description/homepage/repository de plugin.yaml dans le ZIP."""
     import zipfile
@@ -32,8 +58,8 @@ def _extract_plugin_yaml_meta(zip_path: Path) -> dict:
             )
             return {
                 "description": data.get("description") or None,
-                "homepage": data.get("homepage") or data.get("home_url") or None,
-                "repository": data.get("repository") or data.get("repo") or None,
+                "homepage": _http_url(data.get("homepage") or data.get("home_url")),
+                "repository": _http_url(data.get("repository") or data.get("repo"), allow_github_short=True),
             }
     except Exception as exc:
         logger.warning("[task] Impossible d'extraire plugin.yaml meta : %s", exc)
@@ -245,6 +271,29 @@ async def _run_pipeline(
             ownership_conflict = (
                 existing_plugin is not None and existing_plugin.developer_id != developer_id
             )
+            _meta: dict = {}
+            publishable = (
+                not ownership_conflict and result.status != SubmissionStatus.REJECTED
+            )
+            if publishable:
+                _meta = _extract_plugin_yaml_meta(zip_path)
+
+                # Fallback: si la source est github et que plugin.yaml n'a pas de repository,
+                # on utilise le repo GitHub de la soumission
+                if (
+                    sub.source in ("github", "ci")
+                    and sub.github_repo
+                    and not _meta.get("repository")
+                ):
+                    _meta["repository"] = f"https://github.com/{sub.github_repo}"
+                _meta["repository"] = _github_repo_url(_meta.get("repository"))
+            # Dépôt GitHub obligatoire : l'installation sur les VPS se fait
+            # depuis ce dépôt au tag de la version (les ZIP envoyés ne sont pas
+            # conservés) — sans dépôt, une version publiée serait ininstallable.
+            missing_repository = publishable and not (
+                _meta.get("repository")
+                or (existing_plugin is not None and _github_repo_url(existing_plugin.repository))
+            )
             if ownership_conflict:
                 sub.status = "rejected"
                 logger.warning(
@@ -252,20 +301,23 @@ async def _run_pipeline(
                     "développeur (submitted by=%s, owner=%s)",
                     plugin_name, slug, developer_id, existing_plugin.developer_id,
                 )
+            elif missing_repository:
+                msg = (
+                    "Un dépôt GitHub est obligatoire pour publier : déclarez `repository` "
+                    "(https://github.com/owner/repo ou owner/repo) dans plugin.yaml, ou soumettez "
+                    "depuis GitHub. Les installations sont téléchargées depuis ce dépôt au tag "
+                    "de la version et vérifiées contre l'empreinte validée ici."
+                )
+                sub.status = "rejected"
+                result.status = SubmissionStatus.REJECTED
+                result.error = msg
+                result.recommendation = msg
+                sub.report_json = json.dumps(result.to_dict(), ensure_ascii=False)
+                logger.warning("[task] Soumission rejetée : pas de dépôt GitHub (%s)", submission_id)
             elif result.status != SubmissionStatus.REJECTED:
                 plugin = existing_plugin
 
                 # Extract metadata from plugin.yaml inside the ZIP
-                _meta = _extract_plugin_yaml_meta(zip_path)
-
-                # Fallback: si la source est github et que plugin.yaml n'a pas de repository,
-                # on utilise le repo GitHub de la soumission
-                if (
-                    sub.source == "github"
-                    and sub.github_repo
-                    and not _meta.get("repository")
-                ):
-                    _meta["repository"] = f"https://github.com/{sub.github_repo}"
 
                 if plugin is None:
                     plugin = await plugin_svc.create(
@@ -292,7 +344,7 @@ async def _run_pipeline(
                     version=plugin_version,
                     anomaly_score=result.anomaly_score,
                     merkle_root=result.merkle_root,
-                    is_stable=(result.status == SubmissionStatus.APPROVED),
+                    is_stable=is_stable_number(plugin_version),
                 )
                 publish_status = pv.publish_status
 
@@ -309,7 +361,7 @@ async def _run_pipeline(
                 # Docs (README / integration / contributor) : récupérées en direct depuis
                 # le repo GitHub au tag publié — uniquement pour les soumissions "github"
                 # (une soumission ZIP brute n'a pas de repo/tag à interroger).
-                if sub.source == "github" and sub.github_repo and sub.github_branch:
+                if sub.source in ("github", "ci") and sub.github_repo and sub.github_branch:
                     try:
                         from app.xdocs.src.services.extractor import DocExtractorService
 
@@ -359,6 +411,8 @@ async def _run_pipeline(
                         "submission_id": submission_id,
                     },
                 )
+            # Aucune relance n'est programmée : le ZIP ne resservira pas.
+            zip_path.unlink(missing_ok=True)
             raise
 
     try:

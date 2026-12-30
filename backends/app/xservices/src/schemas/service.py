@@ -3,7 +3,32 @@ from __future__ import annotations
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def _http_url_or_none(value: Optional[str]) -> Optional[str]:
+    """homepage/repository sont rendus en <a href> : seules les URL http(s)
+    sont acceptées (un `javascript:` permettait un XSS stocké)."""
+    from urllib.parse import urlsplit
+
+    if value is None or not value.strip():
+        return None
+    cleaned = value.strip()
+    try:
+        parts = urlsplit(cleaned)
+    except ValueError as exc:
+        raise ValueError("URL invalide") from exc
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        raise ValueError("Seules les URL http(s) sont acceptées")
+    return cleaned
+
+
+def _repository_or_none(value: Optional[str]) -> Optional[str]:
+    """GitHub uniquement (URL ou owner/repo), normalisé en
+    https://github.com/owner/repo — voir services/repository.py."""
+    from app.marketplace.src.services.repository import repository_field
+
+    return repository_field(value)
 
 
 class CategoryOut(BaseModel):
@@ -24,6 +49,8 @@ class ServiceVersionOut(BaseModel):
     yanked_reason: Optional[str] = None
     publish_status: str
     changelog: Optional[str] = None
+    # Empreinte validée par le pipeline : les VPS la comparent à X-Merkle-Root.
+    merkle_root: Optional[str] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -56,9 +83,13 @@ class ServiceOut(BaseModel):
     def from_orm_with_latest(cls, obj: object) -> "ServiceOut":
         data = cls.model_validate(obj)
         versions = getattr(obj, "versions", [])
-        non_yanked = [v for v in versions if not getattr(v, "is_yanked", False)]
-        if non_yanked:
-            data.latest_version = getattr(non_yanked[0], "version", None)
+        # Dernière version INSTALLABLE (mêmes règles que les routes install) :
+        # xcli s'en sert pour les mises à jour.
+        from app.marketplace.src.services.versions import latest_installable
+
+        latest = latest_installable(versions)
+        if latest is not None:
+            data.latest_version = latest.version
         return data
 
 
@@ -88,9 +119,13 @@ class ServiceSummary(BaseModel):
     def from_orm_with_latest(cls, obj: object) -> "ServiceSummary":
         data = cls.model_validate(obj)
         versions = getattr(obj, "versions", [])
-        non_yanked = [v for v in versions if not getattr(v, "is_yanked", False)]
-        if non_yanked:
-            data.latest_version = getattr(non_yanked[0], "version", None)
+        # Dernière version INSTALLABLE (mêmes règles que les routes install) :
+        # xcli s'en sert pour les mises à jour.
+        from app.marketplace.src.services.versions import latest_installable
+
+        latest = latest_installable(versions)
+        if latest is not None:
+            data.latest_version = latest.version
         return data
 
 
@@ -99,6 +134,16 @@ class ServiceUpdate(BaseModel):
     homepage: Optional[str] = None
     repository: Optional[str] = None
     visibility: Optional[str] = None
+
+    @field_validator("homepage")
+    @classmethod
+    def _check_homepage(cls, value: Optional[str]) -> Optional[str]:
+        return _http_url_or_none(value)
+
+    @field_validator("repository")
+    @classmethod
+    def _check_repository(cls, value: Optional[str]) -> Optional[str]:
+        return _repository_or_none(value)
 
 
 class RatingCreate(BaseModel):
