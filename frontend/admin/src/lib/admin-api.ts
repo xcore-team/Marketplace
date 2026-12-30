@@ -3,7 +3,7 @@
  * Auth routes:  /app/auth/<path>
  * Admin routes: /app/xadmin/<path>
  * Marketplace:  /app/marketplace/<path>
- * XPulse SSE:   /app/XPulse/<path>
+ * XPulse SSE:   /app/xpulse/<path>
  */
 
 import { getCookie } from "./admin-auth";
@@ -212,10 +212,11 @@ export interface GlobalStatsOut {
 export const statsApi = {
   global: () => api.get<GlobalStatsOut>("stats"),
 
-  broadcast: (text: string, channels: string[] = ["admin", "broadcast"]) => {
-    const qs = `text=${encodeURIComponent(text)}&${channels.map(c => `channels=${encodeURIComponent(c)}`).join("&")}`;
-    return xcoreFetch<XPulseBroadcastResult>(XPULSE_BASE, `broadcast?${qs}`, { method: "POST" });
-  },
+  broadcast: (text: string, channels: string[] = ["admin", "broadcast"]) =>
+    xcoreFetch<XPulseBroadcastResult>(XPULSE_BASE, `broadcast`, {
+      method: "POST",
+      body: JSON.stringify({ text, channels }),
+    }),
 };
 
 // ── Users (/users) ────────────────────────────────────────────────────────────
@@ -564,9 +565,9 @@ export const rbacApi = {
     rbacFetch<string[]>(`users/${userId}/tenants/${tenantId}/permissions`),
 };
 
-// ── XPulse — SSE notifications (/app/XPulse/) ────────────────────────────────
+// ── XPulse — SSE notifications (/app/xpulse/) ────────────────────────────────
 
-const XPULSE_BASE = `${API_URL}/app/XPulse`;
+const XPULSE_BASE = `${API_URL}/app/xpulse`;
 
 export type XPulseChannel = "notification" | "admin" | "broadcast";
 
@@ -653,13 +654,15 @@ export const xpulseApi = {
     };
   },
 
-  broadcast: (text: string, channels: string[] = ["admin", "broadcast"]) => {
-    const qs = `text=${encodeURIComponent(text)}&${channels.map(c => `channels=${encodeURIComponent(c)}`).join("&")}`;
-    return xcoreFetch<XPulseBroadcastResult>(XPULSE_BASE, `broadcast?${qs}`, { method: "POST" });
-  },
+  broadcast: (text: string, channels: string[] = ["admin", "broadcast"]) =>
+    xcoreFetch<XPulseBroadcastResult>(XPULSE_BASE, `broadcast`, {
+      method: "POST",
+      body: JSON.stringify({ text, channels }),
+    }),
 
-  publish: (userId: string, text: string, channels: string[] = ["notification"]) => {
-    const qs = `user_id=${encodeURIComponent(userId)}&text=${encodeURIComponent(text)}&${channels.map(c => `channels=${encodeURIComponent(c)}`).join("&")}`;
-    return xcoreFetch<{ status: string; channels: string[] }>(XPULSE_BASE, `publish?${qs}`, { method: "POST" });
-  },
+  publish: (userId: string, text: string, channels: string[] = ["notification"]) =>
+    xcoreFetch<{ status: string; channels: string[] }>(XPULSE_BASE, `publish`, {
+      method: "POST",
+      body: JSON.stringify({ user_id: userId, text, channels }),
+    }),
 };

@@ -157,12 +157,6 @@ async function call<T>(
 // ── Auth ───────────────────────────────────────────────────────────────────────
 
 export const auth = {
-  register: (email: string, password: string) =>
-    call<User>("/auth/register", {
-      method: "POST",
-      body: JSON.stringify({ email, password, tenant_slug: "default" }),
-    }),
-
   loginRaw: (email: string, password: string): Promise<TokenResponse> =>
     call<TokenResponse>("/auth/login", {
       method: "POST",
@@ -976,7 +970,7 @@ export const xdeployArtifacts = {
     call<XDeployArtifact[]>(`/xdeploy/projects/${projectId}/artifacts`),
 
   delete: (artifactId: string) =>
-    call(`/xdeploy/artifacts/${artifactId}`, { method: "DELETE" }),
+    call(`/xdeploy/projects/artifacts/${artifactId}`, { method: "DELETE" }),
 };
 
 // ── Projets & clés de déploiement (xdevkeys) ────────────────────────────────
