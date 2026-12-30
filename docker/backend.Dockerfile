@@ -27,7 +27,7 @@ WORKDIR /build
 
 # Couche dépendances seule d'abord (cache Docker — ne se réinvalide que si
 # pyproject.toml/uv.lock changent, pas à chaque modif de code).
-COPY pyproject.toml uv.lock ./
+COPY backends/pyproject.toml backends/uv.lock ./
 RUN uv sync --frozen --no-install-project --no-dev
 
 # Puis le code — installe le projet lui-même (app/, pipelines/, sandbox/,
@@ -35,7 +35,7 @@ RUN uv sync --frozen --no-install-project --no-dev
 # venv. Remplace le besoin de `pip install -e .` documenté pour le dev :
 # uv sync le fait déjà en un seul appel, y compris pour un worker Celery
 # qui a besoin des mêmes packages app.* importables.
-COPY . .
+COPY backends/. .
 RUN uv sync --frozen --no-dev
 
 # ── Stage 2 : image d'exécution ────────────────────────────────────────────
@@ -75,7 +75,7 @@ VOLUME ["/app/log", "/app/data/storage"]
 # physiquement, sinon ManifestError et le plugin échoue tout court à
 # charger — d'où la reconstruction, pas juste une valeur par défaut
 # côté Python. Voir docker-entrypoint.sh pour le détail complet.
-COPY --chown=xcore:xcore docker-entrypoint.sh /app/docker-entrypoint.sh
+COPY --chown=xcore:xcore docker/backend-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh
 
 # Variables à injecter côté plateforme — voir conf/.env.template et
@@ -100,7 +100,6 @@ ENTRYPOINT ["/app/docker-entrypoint.sh"]
 # --workers reprend app.server.workers dans integration.yaml — les deux
 # doivent rester synchronisés si vous changez l'un sans l'autre (ce Dockerfile
 # ne relit pas integration.yaml pour déterminer sa propre commande).
-CMD ["xcli", "worker", "process", "start", "-c" "4", "-d"]
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
 
 # ── Worker Celery (même image) ─────────────────────────────────────────────

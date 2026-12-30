@@ -113,6 +113,38 @@ Variables d'environnement (`.env.local`) :
 NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
+## Déploiement Docker / Dokploy
+
+Toute la config Docker est centralisée dans `docker/` (construit depuis la
+racine du repo) :
+
+| Fichier | Rôle |
+|---|---|
+| `docker/docker-compose.yml` | Stack complète : `api` (:8000), `worker` (Celery), `client` (:80, nginx), `admin` (:3001), `redis` |
+| `docker/backend.Dockerfile` | Image API + worker (multi-stage, uv, user non-root) |
+| `docker/admin.Dockerfile` | Image Next.js standalone — `NEXT_PUBLIC_API_URL` en build arg |
+| `docker/client.Dockerfile` + `client.nginx.conf` | Build Vite → nginx ; proxifie `/app` et `/ws` vers `api:8000` (SSE inclus) |
+| `docker/.env.example` | Variables à renseigner (secrets backend + CORS + URLs) |
+
+```bash
+# Test local de la stack
+docker compose -f docker/docker-compose.yml --env-file docker/.env up --build
+```
+
+**Dokploy** : créer un service *Docker Compose*, coller `docker/docker-compose.yml`,
+renseigner les variables dans l'onglet Environment (ou monter un `.env`), puis
+déployer. Points d'attention :
+
+- `NEXT_PUBLIC_API_URL` est figé au **build** de l'admin — mettez l'URL publique
+  de l'API (ex. `https://api.votredomaine.com`) et ajoutez l'origine de l'admin
+  à `CORS_EXTRA_ORIGINS`.
+- Le client appelle l'API en chemins relatifs `/app/*` → nginx proxy vers le
+  service `api` ; aucun CORS nécessaire pour lui.
+- `DATABASE_URL` : SQLite par défaut (volume `api-data`) — pour PostgreSQL,
+  utilisez le Postgres managé Dokploy et adaptez l'URL (`postgresql+asyncpg://`).
+- Le service `redis` intégré peut être remplacé par le Redis managé Dokploy
+  (mettre à jour `REDIS_URL`/`CELERY_*`).
+
 ---
 
 ## Notes Importantes

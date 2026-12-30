@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Requis par docker/admin.Dockerfile (image runtime allégée)
+  output: "standalone",
   // Admin panel is completely isolated — no public CORS
   headers: async () => [
     {
