@@ -419,10 +419,13 @@ export const submissionsApi = {
       `submissions${buildQs(params as Record<string, string | number | boolean | undefined>)}`
     ),
 
-  setStatus: (submissionId: string, new_status: SubmissionStatus) =>
-    api.patch<SetStatusResponse>(
-      `submissions/${submissionId}/status?new_status=${new_status}`
-    ),
+  setStatus: (submissionId: string, new_status: SubmissionStatus, reason?: string) => {
+    const qs = new URLSearchParams({ new_status });
+    if (reason) qs.set("reason", reason);
+    return api.patch<SetStatusResponse>(
+      `submissions/${submissionId}/status?${qs.toString()}`
+    );
+  },
 
   report: (submissionId: string) =>
     api.get<Record<string, unknown>>(`submissions/${submissionId}/report`),
@@ -665,4 +668,122 @@ export const xpulseApi = {
       method: "POST",
       body: JSON.stringify({ user_id: userId, text, channels }),
     }),
+};
+
+// ── Services admin (/app/xservices/admin/) ────────────────────────────────────
+
+const XSERVICES_BASE = `${API_URL}/app/xservices/admin`;
+
+export interface ServiceVersionOut {
+  id: string;
+  version: string;
+  anomaly_score: number;
+  is_stable: boolean;
+  is_yanked: boolean;
+  yanked_reason: string | null;
+  publish_status: string;
+  changelog: string | null;
+  merkle_root: string | null;
+  created_at: string;
+}
+
+export interface ServiceAdminOut {
+  id: string;
+  developer_id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  entry_class: string | null;
+  homepage: string | null;
+  repository: string | null;
+  visibility: string;
+  is_published: boolean;
+  avg_rating: number;
+  rating_count: number;
+  install_count: number;
+  latest_version: string | null;
+  versions?: ServiceVersionOut[];
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface ServiceSubmissionOut {
+  id: string;
+  developer_id: string;
+  service_name: string;
+  service_version: string;
+  status: string;
+  anomaly_score: number | null;
+  category_ids?: string[];
+  source?: string;
+  github_repo?: string | null;
+  github_branch?: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export const servicesApi = {
+  list: (params: { limit?: number; offset?: number } = {}) =>
+    xcoreFetch<ServiceAdminOut[]>(XSERVICES_BASE, `services${buildQs(params as Record<string, string | number | boolean | undefined>)}`),
+
+  delete: (serviceId: string) =>
+    xcoreFetch<void>(XSERVICES_BASE, `services/${serviceId}`, { method: "DELETE" }),
+
+  yankVersion: (serviceId: string, version: string, reason?: string) => {
+    const qs = reason ? `?reason=${encodeURIComponent(reason)}` : "";
+    return xcoreFetch<void>(
+      XSERVICES_BASE,
+      `services/${serviceId}/versions/${encodeURIComponent(version)}/yank${qs}`,
+      { method: "POST" }
+    );
+  },
+
+  listSubmissions: (params: { status?: string; limit?: number; offset?: number } = {}) =>
+    xcoreFetch<ServiceSubmissionOut[]>(XSERVICES_BASE, `submissions${buildQs(params as Record<string, string | number | boolean | undefined>)}`),
+
+  approveSubmission: (submissionId: string) =>
+    xcoreFetch<unknown>(XSERVICES_BASE, `submissions/${submissionId}/approve`, { method: "POST" }),
+
+  rejectSubmission: (submissionId: string, reason: string) =>
+    xcoreFetch<unknown>(
+      XSERVICES_BASE,
+      `submissions/${submissionId}/reject?reason=${encodeURIComponent(reason)}`,
+      { method: "POST" }
+    ),
+
+  submissionReport: (submissionId: string) =>
+    xcoreFetch<Record<string, unknown>>(XSERVICES_BASE, `submissions/${submissionId}/report`),
+};
+
+// ── Deployments admin (/app/xadmin/deployments) ───────────────────────────────
+
+export interface DeploymentAdminOut {
+  id: string;
+  deployer_id: string;
+  deployer_email: string | null;
+  kind: string;
+  slug: string;
+  version: string | null;
+  host_id: string | null;
+  status: string;
+  repo: string | null;
+  error_message: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export const deploymentsApi = {
+  list: (params: {
+    deployer_id?: string;
+    kind?: string;
+    slug?: string;
+    status?: string;
+    limit?: number;
+    offset?: number;
+  } = {}) =>
+    api.get<PageOut<DeploymentAdminOut>>(`deployments${buildQs(params as Record<string, string | number | boolean | undefined>)}`),
+
+  purge: (params: { keep_per_bucket?: number; max_age_days?: number } = {}) =>
+    api.post<{ deleted: number }>(`deployments/purge${buildQs(params as Record<string, string | number | boolean | undefined>)}`),
 };

@@ -7,7 +7,7 @@ import { useState, useEffect } from "react";
 import {
   LayoutDashboard, Puzzle, Code2, ClipboardList,
   Users, Tag, ShieldAlert, Lock, Server, LogOut,
-  ChevronLeft, ChevronRight, UserPlus, Bell,
+  ChevronLeft, ChevronRight, UserPlus, Bell, Boxes, Rocket,
 } from "lucide-react";
 import { authApi } from "@/lib/admin-api";
 import { getAdminSession, sessionExpiresIn } from "@/lib/admin-auth";
@@ -20,6 +20,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/plugins",        label: "Plugins",        icon: Puzzle },
   { href: "/developers",     label: "Developers",     icon: Code2 },
   { href: "/submissions",    label: "Submissions",    icon: ClipboardList },
+  { href: "/services",       label: "Services",       icon: Boxes },
+  { href: "/deployments",    label: "Deployments",    icon: Rocket },
   { href: "/users",          label: "Users",          icon: Users },
   { href: "/categories",     label: "Categories",     icon: Tag },
   { href: "/invites",        label: "Invites",        icon: UserPlus },

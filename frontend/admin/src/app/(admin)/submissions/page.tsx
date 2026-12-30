@@ -115,11 +115,22 @@ function SubmissionRow({
     : sub.status === "approved"     ? "var(--signal-ok)"
     : LEVEL_COLOR[level];
 
+  // Mêmes règles que le backend (ALLOWED_TRANSITIONS) et que
+  // frontend/client AdminPage : approved ← manual_review uniquement,
+  // rejected ← manual_review|approved (motif obligatoire),
+  // manual_review ← approved|rejected. pending/processing : rien.
   async function setStatus(newStatus: SubmissionStatus) {
     if (newStatus === sub.status || busy) return;
+    let reason: string | undefined;
+    if (newStatus === "rejected") {
+      const input = window.prompt(`Motif du rejet de ${sub.plugin_name} v${sub.plugin_version} (obligatoire) :`);
+      if (input === null) return;
+      reason = input.trim();
+      if (!reason) { setErr("Un motif est requis pour rejeter"); return; }
+    }
     setBusy(true); setErr(null);
     try {
-      await submissionsApi.setStatus(sub.id, newStatus);
+      await submissionsApi.setStatus(sub.id, newStatus, reason);
       onUpdated({ ...sub, status: newStatus });
     } catch (e) {
       setErr(e instanceof AdminApiError ? e.message : "Erreur");
@@ -130,9 +141,9 @@ function SubmissionRow({
     day: "2-digit", month: "short",
   });
 
-  const canApprove = sub.status !== "approved";
-  const canReject  = sub.status !== "rejected";
-  const canReview  = !["manual_review", "approved", "rejected"].includes(sub.status);
+  const canApprove = sub.status === "manual_review";
+  const canReject  = sub.status === "manual_review" || sub.status === "approved";
+  const canReview  = sub.status === "approved" || sub.status === "rejected";
 
   return (
     <tr
