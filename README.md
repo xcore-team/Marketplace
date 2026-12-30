@@ -113,39 +113,38 @@ Variables d'environnement (`.env.local`) :
 NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
-## Déploiement Docker / Dokploy
+## Déploiement Docker (VPS + Traefik)
 
-Toute la config Docker est centralisée dans `docker/` (construit depuis la
-racine du repo) :
+Toute la config est dans `docker/` (contexte de build = racine du repo).
 
 | Fichier | Rôle |
 |---|---|
-| `docker/docker-compose.yml` | Stack complète : `api` (:8000), `worker` (Celery), `client` (:80, nginx), `admin` (:3001), `redis` |
-| `docker/backend.Dockerfile` | Image API + worker (multi-stage, uv, user non-root) |
-| `docker/admin.Dockerfile` | Image Next.js standalone — `NEXT_PUBLIC_API_URL` en build arg |
-| `docker/client.Dockerfile` + `client.nginx.conf` | Build Vite → nginx ; proxifie `/app` et `/ws` vers `api:8000` (SSE inclus) |
-| `docker/.env.example` | Variables à renseigner (secrets backend + CORS + URLs) |
+| `docker/docker-compose.yml` | Stack : `postgres`, `redis`, `api` (:8000), `worker` (Celery), `client` (:8080, nginx), `admin` (:3001) |
+| `docker/docker-compose.vps.yml` | Surcouche VPS : aucun port publié, branchement sur `dokploy-network` |
+| `docker/traefik/xcore-marketplace.yml` | Routes HTTPS : `api.`, `marketplace.` et `admin.xcorehub.dev` |
+| `docker/.env.example` | Variables documentées |
+| `scripts/setup-docker-env.sh` | Génère `docker/.env` et les clés JWT (`docker/secrets/`), sans jamais écraser |
 
 ```bash
-# Test local de la stack
-docker compose -f docker/docker-compose.yml --env-file docker/.env up --build
+# Local
+./scripts/setup-docker-env.sh local
+docker compose -f docker/docker-compose.yml up -d --build
+
+# VPS
+./scripts/setup-docker-env.sh
+docker compose -f docker/docker-compose.yml -f docker/docker-compose.vps.yml up -d --build
+cp docker/traefik/xcore-marketplace.yml /etc/dokploy/traefik/dynamic/
 ```
 
-**Dokploy** : créer un service *Docker Compose*, coller `docker/docker-compose.yml`,
-renseigner les variables dans l'onglet Environment (ou monter un `.env`), puis
-déployer. Points d'attention :
+À savoir :
 
-- `NEXT_PUBLIC_API_URL` est figé au **build** de l'admin — mettez l'URL publique
-  de l'API (ex. `https://api.votredomaine.com`) et ajoutez l'origine de l'admin
-  à `CORS_EXTRA_ORIGINS`.
-- Le client appelle l'API en chemins relatifs `/app/*` → nginx proxy vers le
-  service `api` ; aucun CORS nécessaire pour lui.
-- `DATABASE_URL` : SQLite par défaut (volume `api-data`) — pour PostgreSQL,
-  utilisez le Postgres managé Dokploy et adaptez l'URL (`postgresql+asyncpg://`).
-- Le service `redis` intégré peut être remplacé par le Redis managé Dokploy
-  (mettre à jour `REDIS_URL`/`CELERY_*`).
-
----
+- **Labels Traefik** : inutiles ici. Le Traefik du VPS est en `swarmMode: true`
+  et ignore les conteneurs Compose ; les routes passent par le fichier ci-dessus.
+- **PostgreSQL** : driver `psycopg` (`postgresql+psycopg://`), pas `asyncpg`, qui
+  refuse les dates avec fuseau de `app/auth`.
+- **Sauvegardez `docker/.env` et `docker/secrets/`** : sans eux, les données
+  chiffrées sont perdues.
+- `NEXT_PUBLIC_API_URL` est figée au build : la changer impose de reconstruire `admin`.
 
 ## Notes Importantes
 

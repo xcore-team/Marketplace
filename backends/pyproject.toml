@@ -29,6 +29,10 @@ dependencies = [
     # la 2.11 : aiosqlite = driver DB dev (sqlite+aiosqlite), email-validator
     # = requis par pydantic EmailStr dans app/auth.
     "aiosqlite>=0.20.0",
+    # Driver PostgreSQL de prod (postgresql+psycopg://). Pas asyncpg : il
+    # refuse les datetimes avec fuseau dans les colonnes DateTime naïves,
+    # ce que font plusieurs modèles de app/auth.
+    "psycopg[binary]>=3.2.0",
     "email-validator>=2.0.0",
     # Form data FastAPI (uploads marketplace) — droppé du transitif xcore
     # à partir de xcoreruntime 2.6.

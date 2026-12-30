@@ -51,8 +51,8 @@ def plugins_router(db: Any, events: Any = None) -> APIRouter:
             total_row = await session.execute(
                 sql_text("""
                     SELECT COUNT(*) AS n FROM market_plugins p
-                    WHERE (:published IS NULL OR p.is_published = :published)
-                      AND (:search IS NULL OR p.name LIKE :pattern OR p.slug LIKE :pattern)
+                    WHERE (CAST(:published AS BOOLEAN) IS NULL OR p.is_published = CAST(:published AS BOOLEAN))
+                      AND (CAST(:search AS VARCHAR) IS NULL OR LOWER(p.name) LIKE LOWER(:pattern) OR LOWER(p.slug) LIKE LOWER(:pattern))
                 """),
                 params,
             )
@@ -68,8 +68,8 @@ def plugins_router(db: Any, events: Any = None) -> APIRouter:
                     FROM market_plugins p
                     LEFT JOIN xauth_users u ON u.id = p.developer_id
                     LEFT JOIN market_plugin_versions pv ON pv.plugin_id = p.id
-                    WHERE (:published IS NULL OR p.is_published = :published)
-                      AND (:search IS NULL OR p.name LIKE :pattern OR p.slug LIKE :pattern)
+                    WHERE (CAST(:published AS BOOLEAN) IS NULL OR p.is_published = CAST(:published AS BOOLEAN))
+                      AND (CAST(:search AS VARCHAR) IS NULL OR LOWER(p.name) LIKE LOWER(:pattern) OR LOWER(p.slug) LIKE LOWER(:pattern))
                     GROUP BY p.id, p.name, p.slug, p.developer_id, u.email,
                              p.is_published, p.avg_rating, p.rating_count, p.created_at
                     ORDER BY p.created_at DESC

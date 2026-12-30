@@ -23,7 +23,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # étape.
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
-WORKDIR /build
+# Même chemin que l'image finale : un venv n'est pas déplaçable (les shebangs
+# de uvicorn/celery et l'install éditable contiennent le chemin absolu).
+WORKDIR /app
 
 # Couche dépendances seule d'abord (cache Docker — ne se réinvalide que si
 # pyproject.toml/uv.lock changent, pas à chaque modif de code).
@@ -36,32 +38,44 @@ RUN uv sync --frozen --no-install-project --no-dev
 # uv sync le fait déjà en un seul appel, y compris pour un worker Celery
 # qui a besoin des mêmes packages app.* importables.
 COPY backends/. .
-RUN uv sync --frozen --no-dev
+# Bytecode précompilé : sans lui chaque process recompile tout xcore (~10 s),
+# ce qui dépasse le délai des gates 5 et 11 et rejette des plugins valides.
+RUN uv sync --frozen --no-dev --compile-bytecode \
+    && .venv/bin/python -m compileall -q app extensions middleware pipelines sandbox main.py
 
 # ── Stage 2 : image d'exécution ────────────────────────────────────────────
 FROM python:${PYTHON_VERSION}
 
-RUN groupadd --system xcore && useradd --system --gid xcore --create-home xcore
+# detect-secrets (gate 4) appelle git ; sans lui l'analyse est dégradée.
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
+# UID fixe : les clés JWT montées depuis l'hôte doivent lui être lisibles.
+RUN groupadd --gid 10001 xcore && useradd --uid 10001 --gid xcore --create-home xcore
 
 WORKDIR /app
 
 # Venv complet (déjà peuplé), pas besoin de uv/gcc ici. app/ et conf/
 # incluent leurs .env.template (git-safe, voir plus bas) — .dockerignore
 # exclut uniquement les vrais .env (secrets de dev), jamais les templates.
-COPY --from=builder --chown=xcore:xcore /build/.venv /app/.venv
-COPY --from=builder --chown=xcore:xcore /build/app /app/app
-COPY --from=builder --chown=xcore:xcore /build/conf /app/conf
-COPY --from=builder --chown=xcore:xcore /build/pipelines /app/pipelines
-COPY --from=builder --chown=xcore:xcore /build/sandbox /app/sandbox
-COPY --from=builder --chown=xcore:xcore /build/extensions /app/extensions
-COPY --from=builder --chown=xcore:xcore /build/middleware /app/middleware
-COPY --from=builder --chown=xcore:xcore /build/data /app/data
-COPY --from=builder --chown=xcore:xcore /build/main.py /build/integration.yaml /app/
+COPY --from=builder --chown=xcore:xcore /app/.venv /app/.venv
+COPY --from=builder --chown=xcore:xcore /app/app /app/app
+COPY --from=builder --chown=xcore:xcore /app/conf /app/conf
+COPY --from=builder --chown=xcore:xcore /app/pipelines /app/pipelines
+COPY --from=builder --chown=xcore:xcore /app/sandbox /app/sandbox
+COPY --from=builder --chown=xcore:xcore /app/extensions /app/extensions
+COPY --from=builder --chown=xcore:xcore /app/middleware /app/middleware
+COPY --from=builder --chown=xcore:xcore /app/main.py /app/integration.yaml /app/
 
 # Répertoires écrits à l'exécution — logs et stockage local (extension
 # xstorage, backend=local) doivent survivre aux redéploiements : montez-les
 # en volume plutôt que de compter sur le système de fichiers du conteneur.
-RUN mkdir -p /app/log /app/data/storage && chown -R xcore:xcore /app/log /app/data
+# /tmp/xcore_*submissions : ZIP déposés par l'API et lus par le worker, donc
+# volumes partagés (créés ici pour que les volumes héritent du propriétaire).
+# /log : integration.yaml journalise dans ../log/app.log, relatif à /app.
+RUN mkdir -p /app/log /app/data/storage /tmp/xcore_submissions /tmp/xcore_service_submissions \
+    && chown -R xcore:xcore /app/log /app/data /tmp/xcore_submissions /tmp/xcore_service_submissions \
+    && ln -s /app/log /log
 VOLUME ["/app/log", "/app/data/storage"]
 
 # Aucun .env réel copié ici (ni conf/.env, ni les .env par plugin) —

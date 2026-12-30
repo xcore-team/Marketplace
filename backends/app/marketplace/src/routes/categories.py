@@ -27,7 +27,7 @@ def categories_router(db: Any) -> APIRouter:
                            COUNT(p.id) AS plugin_count
                     FROM market_categories c
                     LEFT JOIN market_plugin_categories pc ON pc.category_id = c.id
-                    LEFT JOIN market_plugins p ON p.id = pc.plugin_id AND p.is_published = 1
+                    LEFT JOIN market_plugins p ON p.id = pc.plugin_id AND p.is_published = TRUE
                     GROUP BY c.id, c.name, c.slug, c.description
                     ORDER BY c.name
                 """)

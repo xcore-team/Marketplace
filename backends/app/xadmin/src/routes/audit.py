@@ -30,8 +30,8 @@ def audit_router(db: Any) -> APIRouter:
                 sql_text("""
                     SELECT id, user_id, action, resource, meta, ip_address, created_at
                     FROM xauth_audit_logs
-                    WHERE (:user_id IS NULL OR user_id = :user_id)
-                      AND (:action IS NULL OR action = :action)
+                    WHERE (CAST(:user_id AS VARCHAR) IS NULL OR user_id = :user_id)
+                      AND (CAST(:action AS VARCHAR) IS NULL OR action = :action)
                     ORDER BY created_at DESC
                     LIMIT :limit OFFSET :offset
                 """),

@@ -10,6 +10,7 @@ from xcore.sdk import require_permission
 from ..repositories.session import SessionRepository
 from ..repositories.user import UserRepository
 from ..services.audit import AuditService
+from ..user_deletion import delete_user_account
 
 
 class UserAdminResponse(BaseModel):
@@ -123,23 +124,18 @@ def admin_router(db: Any, cache: Any = None, token_service: Any = None) -> APIRo
         user_id: str,
         admin: AuthPayload = Depends(require_permission("user:delete")),
     ) -> None:
-        """Supprime définitivement un utilisateur et toutes ses données."""
+        """Supprime définitivement un compte ; le journal d'audit est anonymisé."""
+        if user_id == admin["sub"]:
+            raise HTTPException(status_code=400, detail="Cannot delete your own account")
         async with db.session() as session:
-            repo = UserRepository(session)
-            user = await repo.get(user_id)
-            if user is None:
+            if not await delete_user_account(session, user_id):
                 raise HTTPException(status_code=404, detail="User not found")
-
-            audit = AuditService(session)
-            await audit.log_event(
+            await AuditService(session).log_event(
                 action="user.deleted",
                 user_id=admin["sub"],
                 resource="user",
                 resource_id=user_id,
-                metadata={"email": user.email},
             )
-
-            await session.delete(user)
             await session.commit()
 
     return router

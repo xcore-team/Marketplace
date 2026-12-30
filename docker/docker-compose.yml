@@ -1,31 +1,76 @@
-# ── XCore Marketplace — stack Dokploy ──────────────────────────────────────
-# Déploiement : Dokploy → nouveau service "Docker Compose" → coller ce
-# fichier (ou pointer le repo, path docker/). Dokploy build chaque service
-# avec le contexte = racine du repo.
+# ── XCore Marketplace — stack Docker ───────────────────────────────────────
 #
-# Variables : copier docker/.env.example → docker/.env en local, ou les
-# définir dans l'onglet Environment de Dokploy (elles sont interpolées
-# ${VAR} ci-dessous et injectées dans les conteneurs).
-#
-# Services :
-#   api      — FastAPI/xcore (uvicorn, 4 workers)          :8000
-#   worker   — Celery (pipeline 11 gates des soumissions)  (sans port)
-#   client   — SPA React/Vite servie par nginx             :80
-#   admin    — dashboard Next.js standalone                 :3001
+#   postgres — base de données                              (interne)
 #   redis    — broker Celery + cache                        (interne)
+#   api      — FastAPI/xcore (uvicorn)                      :8000
+#   worker   — Celery (pipeline 11 gates des soumissions)   (sans port)
+#   client   — SPA React/Vite servie par nginx              :8080
+#   admin    — dashboard Next.js standalone                 :3001
 #
-# Pour la prod : remplacez redis par le Redis managé Dokploy et mettez
-# DATABASE_URL vers PostgreSQL — voir .env.example.
+# Premier lancement (génère docker/.env et docker/secrets/*.pem) :
+#   ./scripts/setup-docker-env.sh
+#
+# Local :  docker compose -f docker/docker-compose.yml up -d --build
+# VPS   :  voir docker/docker-compose.vps.yml (Traefik, aucun port publié)
 
 name: xcore-marketplace
 
+# Partagé par api et worker : même image, mêmes variables, mêmes volumes.
+x-backend: &backend
+  image: xcore-marketplace-backend:latest
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    # Alias xcm-* : uniques même si un conteneur est aussi branché sur un
+    # réseau partagé avec d'autres stacks (dokploy-network).
+    DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://xcore:${POSTGRES_PASSWORD:?lancez scripts/setup-docker-env.sh}@xcm-postgres:5432/marketplace}
+    REDIS_URL: ${REDIS_URL:-redis://xcm-redis:6379/0}
+    CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://xcm-redis:6379/0}
+    CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://xcm-redis:6379/0}
+    # Obligatoire : sinon le seed retombe sur le mot de passe par défaut de
+    # app/auth/plugin.yaml, qui est public dans le dépôt.
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:?lancez scripts/setup-docker-env.sh}
+    CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-}
+    # uvicorn lit X-Forwarded-Proto/For uniquement depuis les proxies privés
+    # (sinon les redirections de l'API repartent en http://).
+    FORWARDED_ALLOW_IPS: "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  volumes:
+    - api-logs:/app/log
+    - api-data:/app/data/storage
+    # L'API y dépose les ZIP soumis, le worker les lit par leur chemin.
+    - submissions:/tmp/xcore_submissions
+    - service-submissions:/tmp/xcore_service_submissions
+
 services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: xcore
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?lancez scripts/setup-docker-env.sh}
+      POSTGRES_DB: marketplace
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      default:
+        aliases: [xcm-postgres]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U xcore -d marketplace"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
   redis:
     image: redis:7-alpine
     restart: unless-stopped
     command: redis-server --appendonly yes
     volumes:
       - redis-data:/data
+    networks:
+      default:
+        aliases: [xcm-redis]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -33,89 +78,89 @@ services:
       retries: 5
 
   api:
-    build:
-      context: ..
-      dockerfile: docker/backend.Dockerfile
-    restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      # Infra compose — surchargeables via .env si vous utilisez les
-      # services managés Dokploy (Postgres/Redis externes)
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
-      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
-      DATABASE_URL: ${DATABASE_URL:-sqlite+aiosqlite:///./db.sqlite3}
-      # Domaine du dashboard admin si déployé sur un autre host
-      CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-}
-      PORT: "8000"
-    ports:
-      - "8000:8000"
-    depends_on:
-      redis:
-        condition: service_healthy
+    <<: *backend
     volumes:
       - api-logs:/app/log
       - api-data:/app/data/storage
+      - submissions:/tmp/xcore_submissions
+      - service-submissions:/tmp/xcore_service_submissions
+      # Clés JWT : api seulement. Le worker exécute le code des plugins soumis
+      # et n'a pas à pouvoir les lire.
+      - ./secrets/private.pem:/app/conf/private.pem:ro
+      - ./secrets/public.pem:/app/conf/public.pem:ro
+    build:
+      context: ..
+      dockerfile: docker/backend.Dockerfile
+    # 1 process par défaut : chaque process crée les tables et le compte admin
+    # au démarrage, et le scheduler/WebSocket gardent leur état en mémoire.
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "${API_WORKERS:-1}"]
+    ports:
+      - "8000:8000"
+    networks:
+      default:
+        aliases: [xcm-api]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status == 200 else 1)"]
-      interval: 30s
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 15s
       timeout: 5s
-      start_period: 20s
+      start_period: 180s
       retries: 3
 
   worker:
-    build:
-      context: ..
-      dockerfile: docker/backend.Dockerfile
-    restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
-      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
-      DATABASE_URL: ${DATABASE_URL:-sqlite+aiosqlite:///./db.sqlite3}
+    <<: *backend
+    # Profil seccomp par défaut de Docker + `unshare` : sans lui, le code des
+    # plugins soumis garde l'accès réseau (Redis, PostgreSQL) pendant l'analyse.
+    security_opt:
+      - seccomp:./seccomp-worker.json
+    # Même image que api (construite par le service api), autre commande.
+    command: ["xcore-cli", "worker", "start", "celery", "-Q", "default,result,submissions", "-c", "${WORKER_CONCURRENCY:-2}"]
     depends_on:
-      redis:
-        condition: service_healthy
       api:
-        condition: service_started
-    volumes:
-      - api-logs:/app/log
-      - api-data:/app/data/storage
-    # Même image que api — seule la commande change (entrypoint conservé :
-    # il reconstruit les .env depuis les templates avant d'exec).
-    command: ["xcore-cli", "worker", "start", "celery", "-Q", "default,result,submissions", "-c", "4"]
+        condition: service_healthy
+    # Pas d'HTTP dans ce conteneur : le healthcheck de l'image ne s'applique pas.
+    healthcheck:
+      disable: true
 
   client:
+    image: xcore-marketplace-client:latest
     build:
       context: ..
       dockerfile: docker/client.Dockerfile
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "8080:80"
+    networks:
+      default:
+        aliases: [xcm-client]
     depends_on:
       - api
 
   admin:
+    image: xcore-marketplace-admin:latest
     build:
       context: ..
       dockerfile: docker/admin.Dockerfile
       args:
-        # URL de l'API vue par le NAVIGATEUR (pas le réseau docker) —
-        # si l'admin est servi sur https://admin.exemple.com et l'API sur
-        # https://api.exemple.com, mettez cette URL ici.
+        # URL de l'API vue par le NAVIGATEUR, figée au build.
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     restart: unless-stopped
     ports:
       - "3001:3001"
+    networks:
+      default:
+        aliases: [xcm-admin]
     depends_on:
       - api
 
 volumes:
+  postgres-data:
   redis-data:
   api-logs:
   api-data:
+  submissions:
+  service-submissions:

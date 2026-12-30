@@ -1,0 +1,51 @@
+# Routes Traefik de XCore Marketplace — à copier sur le VPS dans
+# /etc/dokploy/traefik/dynamic/xcore-marketplace.yml
+# redirect-to-https est défini dans middlewares.yml du même dossier.
+http:
+  routers:
+    xcm-api-web:
+      rule: Host(`api.xcorehub.dev`)
+      entryPoints: [web]
+      middlewares: [redirect-to-https@file]
+      service: xcm-api
+    xcm-api-websecure:
+      rule: Host(`api.xcorehub.dev`)
+      entryPoints: [websecure]
+      service: xcm-api
+      tls:
+        certResolver: letsencrypt
+    xcm-client-web:
+      rule: Host(`marketplace.xcorehub.dev`)
+      entryPoints: [web]
+      middlewares: [redirect-to-https@file]
+      service: xcm-client
+    xcm-client-websecure:
+      rule: Host(`marketplace.xcorehub.dev`)
+      entryPoints: [websecure]
+      service: xcm-client
+      tls:
+        certResolver: letsencrypt
+    xcm-admin-web:
+      rule: Host(`admin.xcorehub.dev`)
+      entryPoints: [web]
+      middlewares: [redirect-to-https@file]
+      service: xcm-admin
+    xcm-admin-websecure:
+      rule: Host(`admin.xcorehub.dev`)
+      entryPoints: [websecure]
+      service: xcm-admin
+      tls:
+        certResolver: letsencrypt
+  services:
+    xcm-api:
+      loadBalancer:
+        servers:
+          - url: http://xcm-api:8000
+    xcm-client:
+      loadBalancer:
+        servers:
+          - url: http://xcm-client:80
+    xcm-admin:
+      loadBalancer:
+        servers:
+          - url: http://xcm-admin:3001

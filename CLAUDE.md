@@ -19,8 +19,8 @@ uv run uvicorn main:app --host 0.0.0.0 --port 8000   # FastAPI sur http://localh
 # Start the Celery worker (separate terminal)
 celery -A app.marketplace.src.tasks worker -loglevel=info -Q submissions,default -c 4
 
-# Or start both via Docker
-docker-compose up
+# Or start the full stack via Docker (first run: ./scripts/setup-docker-env.sh local)
+docker compose -f docker/docker-compose.yml up -d --build
 
 # Plugin signing utility
 uv run sign_plugins.py
@@ -105,7 +105,7 @@ Custom middleware lives in `middleware/` and is registered in `integration.yaml`
 
 - **Backend**: Python 3.12+, FastAPI (via xcore), SQLAlchemy async, Alembic (not yet configured — uses `create_all()`)
 - **Queue**: Celery 5.6+ with Redis broker; queues: `default`, `submissions`, `result`
-- **Database**: SQLite locally (dev), PostgreSQL + asyncpg in production
+- **Database**: SQLite locally (dev), PostgreSQL + psycopg 3 (`postgresql+psycopg://`) in production
 - **Cache**: Redis (TTL 300s, max 10K entries)
 - **Real-time**: SSE (xpulse), WebSocket (xwebsocket), Redis pub/sub
 - **Frontend**: React 18, TypeScript 5.5, Vite 5.4, Zustand, React Query, React Router
