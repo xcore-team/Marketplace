@@ -32,8 +32,8 @@ def users_router(db: Any) -> APIRouter:
             total_row = await session.execute(
                 sql_text("""
                     SELECT COUNT(*) AS n FROM xauth_users u
-                    WHERE (:search IS NULL OR u.email LIKE :pattern)
-                    AND (:is_active IS NULL OR u.is_active = :is_active)
+                    WHERE (CAST(:search AS VARCHAR) IS NULL OR LOWER(u.email) LIKE LOWER(:pattern))
+                    AND (CAST(:is_active AS BOOLEAN) IS NULL OR u.is_active = CAST(:is_active AS BOOLEAN))
                 """),
                 params,
             )
@@ -49,8 +49,8 @@ def users_router(db: Any) -> APIRouter:
                     LEFT JOIN market_plugins p ON p.developer_id = u.id
                     LEFT JOIN market_submissions s ON s.developer_id = u.id
                     LEFT JOIN market_github_tokens gh ON gh.user_id = u.id
-                    WHERE (:search IS NULL OR u.email LIKE :pattern)
-                    AND (:is_active IS NULL OR u.is_active = :is_active)
+                    WHERE (CAST(:search AS VARCHAR) IS NULL OR LOWER(u.email) LIKE LOWER(:pattern))
+                    AND (CAST(:is_active AS BOOLEAN) IS NULL OR u.is_active = CAST(:is_active AS BOOLEAN))
                     GROUP BY u.id, u.email, u.is_active, u.mfa_enabled, u.created_at, gh.github_login
                     ORDER BY u.created_at DESC
                     LIMIT :limit OFFSET :offset

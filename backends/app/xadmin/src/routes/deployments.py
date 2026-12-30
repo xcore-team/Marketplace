@@ -37,10 +37,10 @@ def deployments_router(db: Any, ctx: Any) -> APIRouter:
                 "offset": offset,
             }
             where = """
-                WHERE (:deployer_id IS NULL OR d.deployer_id = :deployer_id)
-                  AND (:kind IS NULL OR d.kind = :kind)
-                  AND (:slug IS NULL OR d.slug = :slug)
-                  AND (:status IS NULL OR d.status = :status)
+                WHERE (CAST(:deployer_id AS VARCHAR) IS NULL OR d.deployer_id = :deployer_id)
+                  AND (CAST(:kind AS VARCHAR) IS NULL OR d.kind = :kind)
+                  AND (CAST(:slug AS VARCHAR) IS NULL OR d.slug = :slug)
+                  AND (CAST(:status AS VARCHAR) IS NULL OR d.status = :status)
             """
             total_row = await session.execute(
                 sql_text(f"SELECT COUNT(*) AS n FROM xdep_deployments d {where}"),

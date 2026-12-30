@@ -64,9 +64,9 @@ def submissions_router(db: Any, events: Any = None) -> APIRouter:
             total_row = await session.execute(
                 sql_text("""
                     SELECT COUNT(*) AS n FROM market_submissions s
-                    WHERE (:status IS NULL OR s.status = :status)
-                      AND (:source IS NULL OR s.source = :source)
-                      AND (:search IS NULL OR s.plugin_name LIKE :pattern)
+                    WHERE (CAST(:status AS VARCHAR) IS NULL OR s.status = :status)
+                      AND (CAST(:source AS VARCHAR) IS NULL OR s.source = :source)
+                      AND (CAST(:search AS VARCHAR) IS NULL OR LOWER(s.plugin_name) LIKE LOWER(:pattern))
                 """),
                 params,
             )
@@ -80,9 +80,9 @@ def submissions_router(db: Any, events: Any = None) -> APIRouter:
                         s.source, s.anomaly_score, s.created_at, s.completed_at
                     FROM market_submissions s
                     LEFT JOIN xauth_users u ON u.id = s.developer_id
-                    WHERE (:status IS NULL OR s.status = :status)
-                      AND (:source IS NULL OR s.source = :source)
-                      AND (:search IS NULL OR s.plugin_name LIKE :pattern)
+                    WHERE (CAST(:status AS VARCHAR) IS NULL OR s.status = :status)
+                      AND (CAST(:source AS VARCHAR) IS NULL OR s.source = :source)
+                      AND (CAST(:search AS VARCHAR) IS NULL OR LOWER(s.plugin_name) LIKE LOWER(:pattern))
                     ORDER BY s.created_at DESC
                     LIMIT :limit OFFSET :offset
                 """),
