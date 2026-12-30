@@ -1,16 +1,16 @@
 <div align="center">
   <br/>
-  <img src="./frontend/assets/mascot.svg" width="160" alt="XCore Mascot" />
+  <img src="./public/XCore%20Mascotte.svg" width="160" alt="XCore Mascot" />
   <br/><br/>
 
-  # XCore Marketplace — Frontend Architecture
+  # XCore Market — Admin Dashboard
 
-  <p>Standards de développement et structure de base du frontend.</p>
+  <p>Interface d'administration complète pour le marketplace de plugins XCore — dashboard admin (Next.js, racine du repo) + app utilisateur (React/Vite, <code>frontend/</code>) + backend FastAPI (<code>backends/</code>).</p>
 
-  ![Phase](https://img.shields.io/badge/Phase%201-Fondations%20Terminées-00C896?style=flat-square&labelColor=0d0d0d)
-  ![Stack](https://img.shields.io/badge/Next.js-16%20App%20Router-black?style=flat-square&logo=nextdotjs)
+  ![Phase](https://img.shields.io/badge/Phase%201-Admin%20Opérationnel-00C896?style=flat-square&labelColor=0d0d0d)
+  ![Stack](https://img.shields.io/badge/Next.js-14%20App%20Router-black?style=flat-square&logo=nextdotjs)
   ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square&logo=typescript&logoColor=white)
-  ![Tailwind](https://img.shields.io/badge/Tailwind-CSS-06b6d4?style=flat-square&logo=tailwindcss&logoColor=white)
+  ![Tailwind](https://img.shields.io/badge/Tailwind-CSS%20v3-06b6d4?style=flat-square&logo=tailwindcss&logoColor=white)
   ![Backend](https://img.shields.io/badge/Backend-localhost%3A8000-6b7280?style=flat-square)
 
   <br/>
@@ -18,7 +18,7 @@
 
 ---
 
-Ce document définit la structure de base et les standards de développement pour le frontend du Marketplace XCore. L'objectif est de garantir une **exécution rapide**, une **scalabilité maximale** et une **maintenance simplifiée**.
+Dashboard d'administration du marketplace XCore. Interface dédiée aux opérateurs de la plateforme — gestion des utilisateurs, plugins, soumissions, audit et RBAC, le tout consommant directement les endpoints `/app/xadmin/` et `/app/marketplace/admin/`.
 
 ---
 
@@ -27,84 +27,123 @@ Ce document définit la structure de base et les standards de développement pou
 | Token | Valeur |
 | --- | --- |
 | Couleur Primaire (Accent) | `#00C896` |
-| Framework | Next.js 16— App Router |
-| Langage | TypeScript |
-| CSS | Tailwind CSS |
+| Framework | Next.js 14 — App Router |
+| Langage | TypeScript strict |
+| CSS | Tailwind CSS v3 + CSS Variables |
+| Fonts | Syne (titres) · Inter (corps) · JetBrains Mono (valeurs) |
+| Port de développement | `localhost:3001` |
 
 ---
 
-## Organisation de l'Architecture — `src/`
-
-L'arborescence suit une logique de **Séparation des Préoccupations (SoC)** stricte.
+## Architecture — `src/`
 
 ```
 src/
 ├── app/
-│   ├── (public)/       → Accueil, Catalogue, Détails plugins
-│   ├── (auth)/         → Connexion, Inscription
-│   └── (dashboard)/    → Espace Développeur & Backoffice Admin
+│   ├── (auth)/
+│   │   └── login/          → Authentification JWT RS256
+│   └── (admin)/
+│       ├── dashboard/      → Vue d'ensemble — stats globales + broadcast WebSocket
+│       ├── plugins/        → Liste des plugins + détail par slug (versions, yank, catégories)
+│       ├── developers/     → Liste des développeurs + plugins par développeur
+│       ├── submissions/    → File de soumissions — changement de statut
+│       ├── users/          → Liste des utilisateurs + profil détaillé par ID
+│       ├── categories/     → CRUD catégories
+│       ├── audit/          → Journal d'audit filtrable avec détails JSON
+│       ├── rbac/           → Gestion des rôles et permissions
+│       └── system/         → Infos système + métriques base de données
 │
 ├── components/
-│   ├── ui/             → Boutons, Inputs, Badges
-│   ├── layout/         → Navbar, Sidebar, Footer
-│   ├── plugin/         → Composants domaine plugin
-│   └── submission/     → Composants domaine soumission
+│   ├── admin-sidebar.tsx   → Navigation latérale collapsible
+│   └── ...
 │
-├── lib/
-│   ├── api/            → Client Axios + intercepteurs JWT
-│   └── auth/           → Store Zustand — rôles & état global
-│
-├── services/           → Appels API mappés sur les endpoints Swagger
-└── types/              → Interfaces TypeScript bout en bout
+└── lib/
+    ├── admin-api.ts        → Client fetch typé — tous les endpoints backend
+    └── admin-auth.ts       → Helpers JWT + session
 ```
-
-### 1 — Routage `app/`
-
-Utilisation des **Route Groups** pour segmenter les expériences utilisateurs :
-
-- **`(public)/`** — Pages accessibles à tous : Accueil, Catalogue, Détails plugins.
-- **`(auth)/`** — Flux d'authentification : Connexion, Inscription.
-- **`(dashboard)/`** — Zones sécurisées : Espace Développeur & Backoffice Admin.
-
-### 2 — Composants `components/`
-
-- **`ui/`** — Composants atomiques réutilisables : Boutons, Inputs, Badges.
-- **`layout/`** — Structure globale : Navbar, Sidebar, Footer.
-- **`plugin/` & `submission/`** — Composants spécifiques aux domaines métiers.
-
-### 3 — Logique & Data `lib/` & `services/`
-
-- **`lib/`** — Configurations techniques : Client API Axios, Store Zustand pour l'Auth.
-- **`services/`** — Fonctions d'appels API pures mappées sur les endpoints Swagger.
-- **`types/`** — Interfaces TypeScript pour une robustesse de bout en bout.
 
 ---
 
-## Notes Importantes & Sécurité
+## Pages & Endpoints Consommés
 
-L'architecture a été conçue pour être **Senior-Ready**. Merci de respecter scrupuleusement les consignes suivantes.
+| Page | Route backend |
+| --- | --- |
+| Dashboard | `GET /app/xadmin/admin/stats` · `POST /app/xadmin/admin/broadcast` |
+| Plugins | `GET/PATCH/DELETE /app/xadmin/admin/plugins` |
+| Plugin Detail | `GET/PATCH /app/marketplace/admin/plugins/{slug}` + yank version |
+| Developers | `GET /app/marketplace/admin/developers` + plugins par développeur |
+| Submissions | `GET/PATCH /app/xadmin/admin/submissions` |
+| Users | `GET/PATCH/DELETE /app/xadmin/admin/users` |
+| Categories | `GET/POST/PATCH/DELETE /app/xadmin/admin/categories` |
+| Audit | `GET /app/xadmin/admin/audit` |
+| RBAC | `GET/POST /app/xauth/rbac/roles` · `GET/POST /app/xauth/rbac/permissions` |
+| System | `GET /app/xadmin/admin/system/info` · `/system/db` |
 
-### Immuabilité de l'Arborescence
+---
 
-> **L'architecture de base ne doit en aucun cas être modifiée sans concertation préalable.**
-> Toute création de nouveau dossier à la racine de `src/` doit être validée.
+## Structure du monorepo
 
-### Routes Groupées
+| Dossier | Rôle |
+| --- | --- |
+| `/` (src/, package.json) | **Admin dashboard** — Next.js 14 App Router + Tailwind (ce README) |
+| `frontend/` | **App utilisateur** — React 18 + Vite + Zustand + React Query |
+| `backends/` | **API** — FastAPI via xcore, pipeline de sécurité 11 gates, Celery |
+| `docs/` | Documentation backend/frontend |
 
-Utilise systématiquement les dossiers entre parenthèses `()` — ex : `(dashboard)` — pour organiser les pages. Cela permet de conserver des **URLs propres** côté client : `/plugins` au lieu de `/public/plugins`.
+---
 
-### Fichiers Critiques
+## Lancer le projet
 
-Toute modification sur les fichiers suivants **nécessite une notification immédiate** :
+```bash
+# Admin dashboard (Next.js) — depuis la racine
+npm install
+npm run dev     # → http://localhost:3001
+
+# App utilisateur (React/Vite) — depuis frontend/
+cd frontend && npm install && npm run dev   # → http://localhost:5173
+
+# Backend — depuis backends/
+cd backends && uv sync && uv run main.py    # → http://localhost:8000
+```
+
+Compte de développement : `admin@gmail.com` — backend requis sur `http://localhost:8000`.
+
+Variables d'environnement (`.env.local`) :
+
+```env
+NEXT_PUBLIC_API_URL=http://localhost:8000
+```
+
+---
+
+## Notes Importantes
+
+### Règle absolue — Backend first
+
+> Aucune route, aucun champ, aucun type TypeScript ne doit être écrit sans avoir lu le code source backend au préalable.
+> Tout appel API passe obligatoirement par `src/lib/admin-api.ts` — jamais de `fetch` direct.
+
+### Fichiers critiques
 
 | Fichier | Rôle |
 | --- | --- |
-| `src/lib/api/client.ts` | Gestion du Token JWT et intercepteurs |
-| `src/lib/auth/store.ts` | Gestion des rôles et état global |
-| `src/app/layout.tsx` | Providers et structure racine |
+| `src/lib/admin-api.ts` | Client fetch typé — source unique de vérité pour tous les appels API |
+| `src/lib/admin-auth.ts` | Décodage JWT + helpers session |
+| `src/app/(admin)/layout.tsx` | Provider auth + sidebar |
+
+### Score d'anomalie pipeline
+
+Les seuils proviennent de `backends/pipelines/models.py` :
+
+| Score | Statut | Couleur |
+| --- | --- | --- |
+| 0 – 20 | Auto-approuvé | `#00C896` |
+| 21 – 49 | Normal | `#f59e0b` |
+| 50 – 79 | Revue manuelle | `#f97316` |
+| 80+ | Auto-rejeté | `#ef4444` |
 
 ---
 
 <div align="center">
-  <sub>Statut : Phase 1 — Fondations Terminées &nbsp;·&nbsp; Backend : <code>http://localhost:8000</code></sub>
+  <sub>Statut : Phase 1 — Admin Opérationnel &nbsp;·&nbsp; Backend : <code>http://localhost:8000</code> &nbsp;·&nbsp; Admin : <code>http://localhost:3001</code></sub>
 </div>

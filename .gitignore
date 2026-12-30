@@ -219,3 +219,12 @@ node_modules
 # .xdeploy scellés (app/xdeploy) et tout futur consommateur, jamais du
 # code/config à committer.
 backends/data/storage/
+
+# ── Admin dashboard Next.js (racine du repo) ──────────────────
+/.next/
+/out/
+/build
+next-env.d.ts
+*.tsbuildinfo
+.env*.local
+.vercel
