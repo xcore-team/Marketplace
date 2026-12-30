@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from xcore import Xcore
 
 xcore = Xcore(config_path="integration.yaml")
@@ -17,6 +18,26 @@ app = FastAPI(
     **xcore.fastapi,
     lifespan=lifespan,
 
+)
+
+# xcoreruntime >=2.6 parse `cors:` dans integration.yaml mais n'installe plus
+# CORSMiddleware — sans lui, le preflight OPTIONS des appels cross-origin
+# (admin Next.js :3001 → API :8000) renvoyait 405.
+# Origines = dev local + domaines de prod (mirroir de integration.yaml cors:).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://localhost:3001",
+        "http://localhost:5173",
+        "http://127.0.0.1:3001",
+        "https://xcorehub.dev",
+        "https://app.xcorehub.dev",
+        "https://marketplace.xcorehub.dev",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
