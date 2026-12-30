@@ -31,14 +31,15 @@ install: ## Installe les dépendances des 3 services
 	cd $(CLIENT_DIR) && npm install
 	cd $(ADMIN_DIR) && npm install
 
+secrets: ## Génère conf/.env, clés JWT et .env plugins (premier lancement)
+	chmod +x scripts/setup-env.sh
+	./scripts/setup-env.sh
+
 # ── Développement ────────────────────────────────────────────
 
 dev: ## Lance backend + worker + client + admin (Ctrl+C arrête tout)
 	@mkdir -p $(RUN_DIR)
-	@test -f $(BACKEND_DIR)/conf/.env || { \
-		echo "[!] $(BACKEND_DIR)/conf/.env absent — copiez conf/.env.template et remplissez les secrets"; \
-		echo "    (SECRET_KEY, DATABASE_URL, REDIS_URL, MARKETPLACE_TOKEN, SMTP…)"; \
-	}
+	@test -f $(BACKEND_DIR)/conf/.env || $(MAKE) secrets
 	@test -d $(CLIENT_DIR)/node_modules || echo "[!] $(CLIENT_DIR)/node_modules absent — lancez 'make install' d'abord"
 	@echo "==> Backend  → http://localhost:8000  (log: $(BACKEND_LOG))"
 	@echo "==> Client   → http://localhost:5173  (log: $(CLIENT_LOG))"
