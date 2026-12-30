@@ -186,8 +186,12 @@ services:
     storage:
       module: extensions.xstorage.main:StorageService
       config:
-        backend: supabase
+        # local = disque (dev), supabase = prod — STORAGE_BACKEND dans .env
+        backend: ${STORAGE_BACKEND}
         max_size_mb: 10
+        local:
+          path: data/storage
+          url_secret: ${STORAGE_URL_SECRET}
         # extensions/xstorage/backends.py::build_backend lit config["supabase"]
         # (une clé SŒUR de "local", pas nichée dedans) quand backend=supabase —
         # nichée sous local: comme avant, url/key/bucket auraient été invisibles

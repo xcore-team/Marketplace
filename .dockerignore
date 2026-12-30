@@ -1,0 +1,48 @@
+# ── Contexte de build = racine du repo (docker/*.Dockerfile) ──────────────
+.git
+.github
+.run
+.vscode
+.idea
+
+# Dépendances & artefacts locaux — jamais dans les images
+**/node_modules
+**/.venv
+**/venv
+**/.next
+**/dist
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+.DS_Store
+
+# Secrets & données locales — les .env.template RESTENT (rebuildés par
+# docker/backend-entrypoint.sh au démarrage du conteneur)
+**/.env
+**/.env.local
+**/.env.*.local
+!**/.env.template
+backends/conf/.env
+backends/db.sqlite3
+**/*.db
+**/*.sqlite3
+backends/data/storage
+backends/log
+
+# Non nécessaire à l'exécution backend
+backends/tests
+backends/alembic
+backends/alembic.ini
+backends/pytest.ini
+backends/requirements.txt
+backends/makefile
+backends/gen.py
+backends/xcore_market.egg-info
+
+# Frontends — le code source est COPYé explicitement par chaque Dockerfile,
+# on exclut juste les sorties de build locales
+static
+docs

@@ -1,0 +1,121 @@
+# ── XCore Marketplace — stack Dokploy ──────────────────────────────────────
+# Déploiement : Dokploy → nouveau service "Docker Compose" → coller ce
+# fichier (ou pointer le repo, path docker/). Dokploy build chaque service
+# avec le contexte = racine du repo.
+#
+# Variables : copier docker/.env.example → docker/.env en local, ou les
+# définir dans l'onglet Environment de Dokploy (elles sont interpolées
+# ${VAR} ci-dessous et injectées dans les conteneurs).
+#
+# Services :
+#   api      — FastAPI/xcore (uvicorn, 4 workers)          :8000
+#   worker   — Celery (pipeline 11 gates des soumissions)  (sans port)
+#   client   — SPA React/Vite servie par nginx             :80
+#   admin    — dashboard Next.js standalone                 :3001
+#   redis    — broker Celery + cache                        (interne)
+#
+# Pour la prod : remplacez redis par le Redis managé Dokploy et mettez
+# DATABASE_URL vers PostgreSQL — voir .env.example.
+
+name: xcore-marketplace
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/backend.Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Infra compose — surchargeables via .env si vous utilisez les
+      # services managés Dokploy (Postgres/Redis externes)
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+      DATABASE_URL: ${DATABASE_URL:-sqlite+aiosqlite:///./db.sqlite3}
+      # Domaine du dashboard admin si déployé sur un autre host
+      CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-}
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - api-logs:/app/log
+      - api-data:/app/data/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  worker:
+    build:
+      context: ..
+      dockerfile: docker/backend.Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+      DATABASE_URL: ${DATABASE_URL:-sqlite+aiosqlite:///./db.sqlite3}
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started
+    volumes:
+      - api-logs:/app/log
+      - api-data:/app/data/storage
+    # Même image que api — seule la commande change (entrypoint conservé :
+    # il reconstruit les .env depuis les templates avant d'exec).
+    command: ["xcore-cli", "worker", "start", "celery", "-Q", "default,result,submissions", "-c", "4"]
+
+  client:
+    build:
+      context: ..
+      dockerfile: docker/client.Dockerfile
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+
+  admin:
+    build:
+      context: ..
+      dockerfile: docker/admin.Dockerfile
+      args:
+        # URL de l'API vue par le NAVIGATEUR (pas le réseau docker) —
+        # si l'admin est servi sur https://admin.exemple.com et l'API sur
+        # https://api.exemple.com, mettez cette URL ici.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    depends_on:
+      - api
+
+volumes:
+  redis-data:
+  api-logs:
+  api-data:

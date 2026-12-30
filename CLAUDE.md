@@ -14,7 +14,7 @@ uv sync
 pip install -e .   # required for Celery workers to find app packages
 
 # Start the API server (dev mode)
-uv run main.py     # FastAPI on http://localhost:8000
+uv run uvicorn main:app --host 0.0.0.0 --port 8000   # FastAPI sur http://localhost:8000
 
 # Start the Celery worker (separate terminal)
 celery -A app.marketplace.src.tasks worker -loglevel=info -Q submissions,default -c 4
@@ -109,7 +109,7 @@ Custom middleware lives in `middleware/` and is registered in `integration.yaml`
 - **Cache**: Redis (TTL 300s, max 10K entries)
 - **Real-time**: SSE (xpulse), WebSocket (xwebsocket), Redis pub/sub
 - **Frontend**: React 18, TypeScript 5.5, Vite 5.4, Zustand, React Query, React Router
-- **Package manager**: `uv` (Python), `npm`/`pnpm` (frontend in `frontend/`)
+- **Package manager**: `uv` (Python), `npm`/`pnpm` — frontends in `frontend/admin/` (Next.js) and `frontend/client/` (React/Vite)
 - **Security scanning**: semgrep, detect-secrets, pip-audit, OpenSSF scoring
 - **Observability**: File logging (`log/app.log`), Prometheus metrics, OpenTelemetry (configured but tracing disabled)
 
