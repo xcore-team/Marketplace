@@ -5,6 +5,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from xcore import Xcore
 
+from middleware.upload_size import UploadSizeLimitMiddleware
+
 xcore = Xcore(config_path="integration.yaml")
 
 
@@ -20,6 +22,9 @@ app = FastAPI(
     lifespan=lifespan,
 
 )
+
+# Ajouté avant CORS pour que la réponse 413 porte aussi les en-têtes CORS.
+app.add_middleware(UploadSizeLimitMiddleware)
 
 # xcoreruntime >=2.6 parse `cors:` dans integration.yaml mais n'installe plus
 # CORSMiddleware — sans lui, le preflight OPTIONS des appels cross-origin

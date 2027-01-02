@@ -61,3 +61,19 @@ def test_save_upload_limited_rejects_and_cleans_up(tmp_path):
     with pytest.raises(ValueError):
         save_upload_limited(_Upload(b"x" * 20), tmp_path, "u1", 10)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_limit_is_installed_on_the_real_app():
+    """La limite s'applique à l'application complète, réponse CORS comprise."""
+    pytest.importorskip("xcore")
+    from main import app
+
+    # Pas de `with` : on ne démarre ni la base ni Redis.
+    real = TestClient(app)
+    resp = real.post(
+        "/health",
+        content=b"x" * (10 * 1024 * 1024 + 1),
+        headers={"Origin": "https://marketplace.xcorehub.dev"},
+    )
+    assert resp.status_code == 413
+    assert resp.headers["access-control-allow-origin"] == "https://marketplace.xcorehub.dev"
