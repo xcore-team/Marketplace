@@ -188,6 +188,10 @@ services:
       config:
         # local = disque (dev), supabase = prod — STORAGE_BACKEND dans .env
         backend: ${STORAGE_BACKEND}
+        # xdeploy est le seul consommateur et n'écrit que des .xdeploy, absents
+        # de la liste par défaut de l'extension (documents, images, archives).
+        allowed_extensions: [".xdeploy"]
+        # Même plafond que le middleware upload_size (max_bytes, plus bas).
         max_size_mb: 10
         local:
           path: data/storage
