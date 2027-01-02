@@ -8,14 +8,6 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _DEFAULT_MAX = 10 * 1024 * 1024  # 10 MB
-# Préfixes de chemin dont la limite diffère de la limite par défaut. Un
-# artefact .xdeploy (projet multi-plugins scellé) peut légitimement dépasser
-# de loin un ZIP de plugin unique — voir app/xdeploy/src/services/artifact.py
-# — d'où un plafond dédié, plus large, plutôt que de relever le défaut pour
-# tout le monde.
-_UPLOAD_PATHS: dict[str, int] = {
-    "/app/xdeploy/v1/projects/": 200 * 1024 * 1024,  # 200 MB
-}
 
 _BODY_METHODS = {"POST", "PUT", "PATCH"}
 
@@ -39,25 +31,20 @@ class UploadSizeLimitMiddleware:
     Middleware ASGI pur : il compte les octets réellement reçus. L'ancienne
     version ne lisait que Content-Length, donc un envoi en chunked (sans cet
     en-tête) passait sans limite, et un Content-Length non numérique donnait
-    une erreur 500. La limite par défaut est `max_bytes` (configurée dans
-    integration.yaml) ; _UPLOAD_PATHS définit les exceptions.
+    une erreur 500. La limite est `max_bytes` (configurée dans
+    integration.yaml), la même pour toutes les routes.
     """
 
     def __init__(self, app: ASGIApp, max_bytes: int = _DEFAULT_MAX) -> None:
         self.app = app
         self._max = int(max_bytes)
 
-    def _limit_for(self, path: str) -> int:
-        return next(
-            (v for p, v in _UPLOAD_PATHS.items() if path.startswith(p)), self._max
-        )
-
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope.get("method") not in _BODY_METHODS:
             await self.app(scope, receive, send)
             return
 
-        limit = self._limit_for(scope.get("path", ""))
+        limit = self._max
 
         for name, value in scope.get("headers", []):
             if name == b"content-length":
